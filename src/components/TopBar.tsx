@@ -166,15 +166,15 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header
       id="top-bar"
-      className="h-14 bg-neutral-950 border-b border-neutral-800 flex items-center justify-between px-3 md:px-5 shrink-0 z-20 text-neutral-200"
+      className="h-14 bg-neutral-950 border-b border-neutral-800 flex items-center justify-between gap-2 px-3 md:px-5 shrink-0 z-20 text-neutral-200 whitespace-nowrap"
     >
       {/* Brand & Project Identity */}
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-2.5 shrink-0">
         <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 via-indigo-600 to-purple-600 flex items-center justify-center shadow-lg shadow-blue-900/40 shrink-0">
           <Sparkles size={16} className="text-white" />
         </div>
         {!isMobile && (
-          <div className="font-semibold tracking-wide flex items-center gap-1.5 text-sm text-neutral-100">
+          <div className="font-semibold tracking-wide hidden min-[1700px]:flex items-center gap-1.5 text-sm text-neutral-100">
             <span>MOTION STUDIO AI</span>
             <span className="px-1.5 py-0.5 rounded bg-gradient-to-r from-blue-600 to-purple-600 text-white text-[10px] font-mono font-bold shadow-sm">
               PRO V6
@@ -205,14 +205,14 @@ export const TopBar: React.FC<TopBarProps> = ({
               className="text-xs md:text-sm text-neutral-300 font-medium hover:text-white transition flex items-center gap-1.5 px-2 py-1 rounded hover:bg-neutral-900"
               title="Click to rename project"
             >
-              <span className="truncate max-w-[110px] md:max-w-[150px]">{project.name}</span>
+              <span className="truncate max-w-[80px] sm:max-w-[110px] md:max-w-[150px]">{project.name}</span>
               <ChevronDown size={13} className="text-neutral-500" />
             </button>
           )}
 
           {/* Master Resolution Pill */}
           {!isMobile && (
-            <div className="flex items-center gap-1.5 ml-2">
+            <div className="hidden 2xl:flex items-center gap-1.5 ml-2">
               <span
                 className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${
                   is4K
@@ -252,6 +252,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             return (
               <button
                 key={mode.id}
+                title={mode.label}
                 onClick={() => dispatch({ type: 'SET_WORKSPACE_MODE', payload: mode.id })}
                 className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
                   isActive
@@ -260,7 +261,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 }`}
               >
                 <Icon size={12} />
-                <span>{mode.label}</span>
+                <span className="hidden xl:inline">{mode.label}</span>
               </button>
             );
           })}
@@ -268,15 +269,15 @@ export const TopBar: React.FC<TopBarProps> = ({
       )}
 
       {/* Center / Action Toolbar */}
-      <div className="flex items-center gap-1.5 md:gap-2">
+      <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
         {/* Credits Balance Pill */}
         <div
-          className="flex items-center gap-1.5 bg-neutral-900 border border-neutral-800 px-2.5 py-1 rounded-md text-xs"
+          className="hidden lg:flex items-center gap-1.5 bg-neutral-900 border border-neutral-800 px-2.5 py-1 rounded-md text-xs"
           title="Available AI Render Credits"
         >
           <Coins size={13} className="text-amber-400" />
           <span className="font-mono font-bold text-amber-300">{editor.renderCredits ?? 1000}</span>
-          <span className="text-[10px] text-neutral-500 uppercase hidden lg:inline">Cr</span>
+          <span className="text-[10px] text-neutral-500 uppercase">Cr</span>
         </div>
 
         {/* Add Layer Menu */}
@@ -288,7 +289,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             title="Add Layer"
           >
             <Plus size={14} className="text-blue-400" />
-            <span className="hidden sm:inline">Add</span>
+            <span className="hidden 2xl:inline">Add</span>
           </button>
 
           {showAddMenu && (
@@ -330,7 +331,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           title={editor.autoKeyframe ? 'Auto Keyframe Enabled' : 'Auto Keyframe Disabled'}
         >
           <Key size={13} className={editor.autoKeyframe ? 'text-blue-400' : 'text-neutral-500'} />
-          <span className="hidden sm:inline">{editor.autoKeyframe ? 'AUTO ON' : 'AUTO OFF'}</span>
+          <span className="hidden 2xl:inline">{editor.autoKeyframe ? 'AUTO ON' : 'AUTO OFF'}</span>
         </button>
 
         {/* Undo / Redo */}
@@ -369,7 +370,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           title={editor.isPlaying ? 'Pause Preview (Space)' : 'Play Preview (Space)'}
         >
           {editor.isPlaying ? <Pause size={14} /> : <MonitorPlay size={14} />}
-          {!isMobile && (editor.isPlaying ? 'Pause' : 'Preview')}
+          <span className="hidden lg:inline">{editor.isPlaying ? 'Pause' : 'Preview'}</span>
         </button>
 
         {/* Export Button */}
@@ -380,7 +381,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           title="Export Video / Master 4K / 120 FPS"
         >
           <Download size={14} />
-          <span>Export V6</span>
+          <span className="hidden lg:inline">Export V6</span>
         </button>
       </div>
     </header>

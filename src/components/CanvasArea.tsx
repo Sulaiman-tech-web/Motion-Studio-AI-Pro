@@ -258,7 +258,8 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({
                 style={{
                   width: `${(layer.baseProps.width || 400) * scale}px`,
                   height: `${(layer.baseProps.height || 400) * scale}px`,
-                  backgroundColor: layer.baseProps.fill || '#3b82f6',
+                  backgroundColor: layer.mediaUrl ? 'transparent' : layer.baseProps.fill || '#3b82f6',
+                  overflow: 'hidden',
                   border: layer.baseProps.stroke
                     ? `${(layer.baseProps.strokeWidth || 1) * scale}px solid ${layer.baseProps.stroke}`
                     : 'none',
@@ -268,7 +269,11 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({
                       ? `0 0 ${glow * scale}px ${layer.baseProps.fill || '#3b82f6'}`
                       : 'none'
                 }}
-              />
+              >
+                {layer.mediaUrl && (
+                  <img src={layer.mediaUrl} alt={layer.name} draggable={false} className="w-full h-full object-cover" />
+                )}
+              </div>
             );
           }
 

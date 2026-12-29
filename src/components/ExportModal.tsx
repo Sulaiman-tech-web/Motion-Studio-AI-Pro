@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { isValidProject } from '../store';
 import {
   Download,
   X,
@@ -154,7 +155,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, editor, dispa
     reader.onload = (ev) => {
       try {
         const parsed = JSON.parse(ev.target?.result as string);
-        if (parsed.layers && parsed.resolution) {
+        if (isValidProject(parsed)) {
           dispatch({ type: 'LOAD_PROJECT', payload: parsed });
           dispatch({ type: 'TOGGLE_EXPORT', payload: false });
         } else {
@@ -706,7 +707,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, editor, dispa
                 <span className="flex items-center gap-1.5 text-emerald-400">
                   <CheckCircle2 size={14} /> Quality Control Verification Check (0% - 100%)
                 </span>
-                <span className="text-[10px] font-mono text-neutral-400">PASSED 5/5 STAGES</span>
+                <span className="text-[10px] font-mono text-neutral-400">
+                  {lastExportItem.validation.durationOk && lastExportItem.validation.frameCountOk
+                    ? 'DURATION & FRAME COUNT OK'
+                    : 'DURATION OR FRAME COUNT MISMATCH'}
+                </span>
               </div>
               <div className="grid grid-cols-5 gap-1.5">
                 {lastExportItem.validation.previewThumbnails.map((thumb, idx) => (
