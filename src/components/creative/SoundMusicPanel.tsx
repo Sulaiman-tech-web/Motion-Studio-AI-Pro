@@ -92,6 +92,10 @@ export const SoundMusicPanel: React.FC<SoundMusicPanelProps> = ({
         </div>
       </div>
 
+      <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg p-2">
+        Demo only: this panel does not produce sound yet. Use Upload Media in the Add menu for real music and effects.
+      </p>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Left: Text-to-SFX */}
         <div className="bg-neutral-900/80 border border-neutral-800 rounded-xl p-4 space-y-3.5">

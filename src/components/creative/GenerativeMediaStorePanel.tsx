@@ -16,10 +16,11 @@ import {
   Clock,
   Download
 } from 'lucide-react';
-import { ProjectState, EditorState, EditorAction, GeneratedAsset, Layer } from '../../types';
+import { ProjectState, EditorState, EditorAction, GeneratedAsset } from '../../types';
 import { GenerativeMediaProvider } from '../../services/generativeMediaProvider';
 import { generateId } from '../../utils/animation';
-import { fitMediaSize } from '../../utils/importMedia';
+import { createAssetLayer } from '../../utils/importMedia';
+import { MediaAudio, MediaImage } from '../MediaView';
 
 interface GenerativeMediaStorePanelProps {
   project: ProjectState;
@@ -47,6 +48,8 @@ export const GenerativeMediaStorePanel: React.FC<GenerativeMediaStorePanelProps>
   const [seed, setSeed] = useState(42);
   const [seedLocked, setSeedLocked] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const isSimulated = toolMode === 'text_video' || toolMode === 'broll' || toolMode === 'product_cutout';
 
   const provider = GenerativeMediaProvider.getInstance();
   const estimatedCost = provider.estimateCredits(
@@ -61,10 +64,9 @@ export const GenerativeMediaStorePanel: React.FC<GenerativeMediaStorePanelProps>
     }
 
     setIsGenerating(true);
+    setError(null);
     const activeSeed = seedLocked ? seed : Math.floor(Math.random() * 9999999);
     if (!seedLocked) setSeed(activeSeed);
-
-    dispatch({ type: 'DEDUCT_CREDITS', payload: estimatedCost });
 
     const jobId = `job_${generateId()}`;
     dispatch({
@@ -92,6 +94,8 @@ export const GenerativeMediaStorePanel: React.FC<GenerativeMediaStorePanelProps>
           cameraMovement: cameraMotion,
           motionIntensity: 0.8
         });
+      } else if (toolMode === 'product_cutout') {
+        result = await provider.generateCutout(prompt, activeSeed);
       } else {
         result = await provider.generateImage({
           prompt,
@@ -103,10 +107,7 @@ export const GenerativeMediaStorePanel: React.FC<GenerativeMediaStorePanelProps>
         });
       }
 
-      if (toolMode === 'product_cutout') {
-        result = await provider.generateCutout(result);
-      }
-
+      dispatch({ type: 'DEDUCT_CREDITS', payload: estimatedCost });
       dispatch({ type: 'ADD_GENERATED_ASSET', payload: result });
       dispatch({
         type: 'UPDATE_GENERATION_JOB',
@@ -116,6 +117,7 @@ export const GenerativeMediaStorePanel: React.FC<GenerativeMediaStorePanelProps>
         }
       });
     } catch (err: any) {
+      setError(err.message);
       dispatch({
         type: 'UPDATE_GENERATION_JOB',
         payload: { id: jobId, updates: { status: 'failed', error: err.message } }
@@ -126,38 +128,7 @@ export const GenerativeMediaStorePanel: React.FC<GenerativeMediaStorePanelProps>
   };
 
   const handleAddAsLayer = (asset: GeneratedAsset) => {
-    const isVid = asset.generationType === 'video';
-    const newLayer: Layer = {
-      id: `${isVid ? 'vid' : 'img'}_${generateId()}`,
-      name: `AI ${asset.generationType.toUpperCase()} • ${asset.prompt.slice(0, 18)}...`,
-      type: 'image', // Uses standard canvas image rendering
-      mediaUrl: asset.assetUrl,
-      baseProps: {
-        x: project.resolution.w / 2,
-        y: project.resolution.h / 2,
-        ...fitMediaSize(project.resolution, asset.width || 1, asset.height || 1, 0.45, 0.8),
-        fill: '#ffffff',
-        opacity: 1,
-        rotation: 0,
-        scale: 1,
-        borderRadius: '16px'
-      },
-      effects: { blur: 0, shadow: 20, glow: 10 },
-      animations: {
-        scale: [
-          { time: editor.currentTime, value: 0.8, easing: 'easeOutBack' },
-          { time: Math.min(project.duration, editor.currentTime + 1.2), value: 1 }
-        ],
-        opacity: [
-          { time: editor.currentTime, value: 0, easing: 'linear' },
-          { time: Math.min(project.duration, editor.currentTime + 0.5), value: 1 }
-        ]
-      },
-      provenance: 'ai_generated',
-      sourceFps: isVid ? 60 : undefined
-    };
-
-    dispatch({ type: 'ADD_LAYER', payload: newLayer });
+    dispatch({ type: 'ADD_LAYER', payload: createAssetLayer(asset, project, editor.currentTime) });
   };
 
   const assets = project.generatedAssets || [];
@@ -317,6 +288,17 @@ export const GenerativeMediaStorePanel: React.FC<GenerativeMediaStorePanelProps>
           </div>
         </div>
 
+        {isSimulated && (
+          <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg p-2">
+            Demo only: this tool adds a placeholder image. It is not connected to an AI model yet.
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="text-[11px] text-rose-300 bg-rose-950/60 border border-rose-900 rounded-lg p-2">
+            {error}
+          </p>
+        )}
+
         {/* Generate Action Button with Credit Cost */}
         <div className="pt-2 flex items-center justify-between">
           <div className="text-xs text-neutral-400 flex items-center gap-1.5">
@@ -360,7 +342,13 @@ export const GenerativeMediaStorePanel: React.FC<GenerativeMediaStorePanelProps>
                 className="bg-neutral-950 border border-neutral-800 rounded-lg overflow-hidden group hover:border-purple-500 transition relative flex flex-col"
               >
                 <div className="aspect-video bg-black relative flex items-center justify-center overflow-hidden">
-                  <img src={asset.assetUrl} alt={asset.prompt} className="w-full h-full object-cover" />
+                  {asset.generationType === 'voice' ? (
+                    <MediaAudio mediaUrl={asset.assetUrl} />
+                  ) : (
+                    asset.assetUrl && (
+                      <MediaImage mediaUrl={asset.assetUrl} alt={asset.prompt} className="w-full h-full object-cover" />
+                    )
+                  )}
                   <div className="absolute top-1 left-1 bg-black/70 px-1.5 py-0.5 rounded text-[9px] font-mono text-neutral-300">
                     {asset.generationType.toUpperCase()}
                   </div>
@@ -374,7 +362,8 @@ export const GenerativeMediaStorePanel: React.FC<GenerativeMediaStorePanelProps>
                     <span className="text-[9px] font-mono text-neutral-500">v{asset.version}</span>
                     <button
                       onClick={() => handleAddAsLayer(asset)}
-                      className="text-[10px] bg-purple-600/20 hover:bg-purple-600 text-purple-300 hover:text-white px-2 py-0.5 rounded transition flex items-center gap-1 font-bold"
+                      disabled={!asset.assetUrl}
+                      className="text-[10px] bg-purple-600/20 hover:bg-purple-600 text-purple-300 hover:text-white px-2 py-0.5 rounded transition flex items-center gap-1 font-bold disabled:opacity-40"
                     >
                       <Plus size={10} />
                       <span>Add Layer</span>

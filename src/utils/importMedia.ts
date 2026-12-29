@@ -1,4 +1,4 @@
-import { Layer, ProjectState } from '../types';
+import { GeneratedAsset, Layer, ProjectState } from '../types';
 import { generateId } from './animation';
 import { saveMediaFile } from './mediaStore';
 
@@ -35,7 +35,8 @@ const readTimedMedia = async (file: File, type: 'video' | 'audio') => {
   };
 };
 
-export const createMediaLayer = async (file: File, project: ProjectState, startTime: number): Promise<Layer> => {
+// Checks that the browser can read the file, then stores it
+export const importMediaFile = async (file: File) => {
   const type = (['image', 'video', 'audio'] as const).find((t) => file.type.startsWith(`${t}/`));
   if (!type) throw new Error(`"${file.name}" is not an image, video or audio file.`);
 
@@ -58,6 +59,12 @@ export const createMediaLayer = async (file: File, project: ProjectState, startT
   // Ask the browser not to evict uploads under storage pressure
   void navigator.storage?.persist?.().catch(() => {});
 
+  return { type, mediaUrl, ...media };
+};
+
+export const createMediaLayer = async (file: File, project: ProjectState, startTime: number): Promise<Layer> => {
+  const { type, mediaUrl, ...media } = await importMediaFile(file);
+
   return {
     id: `${type}_${generateId()}`,
     name: file.name,
@@ -76,5 +83,64 @@ export const createMediaLayer = async (file: File, project: ProjectState, startT
     effects: { blur: 0, shadow: 0, glow: 0 },
     animations: {},
     provenance: 'native'
+  };
+};
+
+export const createAssetLayer = (asset: GeneratedAsset, project: ProjectState, time: number): Layer => {
+  const isVid = asset.generationType === 'video';
+  const name = `AI ${asset.generationType.toUpperCase()} • ${asset.prompt.slice(0, 18)}...`;
+  const position = { x: project.resolution.w / 2, y: project.resolution.h / 2 };
+
+  if (asset.generationType === 'voice') {
+    return {
+      id: `audio_${generateId()}`,
+      name,
+      type: 'audio',
+      mediaUrl: asset.assetUrl,
+      baseProps: {
+        ...position,
+        width: 0,
+        height: 0,
+        fill: 'transparent',
+        opacity: 1,
+        rotation: 0,
+        scale: 1,
+        startTime: time,
+        mediaDuration: asset.duration,
+        volume: 1
+      },
+      effects: { blur: 0, shadow: 0, glow: 0 },
+      animations: {},
+      provenance: 'ai_generated'
+    };
+  }
+
+  return {
+    id: `${isVid ? 'vid' : 'img'}_${generateId()}`,
+    name,
+    type: 'image', // Uses standard canvas image rendering
+    mediaUrl: asset.assetUrl,
+    baseProps: {
+      ...position,
+      ...fitMediaSize(project.resolution, asset.width || 1, asset.height || 1, 0.45, 0.8),
+      fill: '#ffffff',
+      opacity: 1,
+      rotation: 0,
+      scale: 1,
+      borderRadius: '16px'
+    },
+    effects: { blur: 0, shadow: 20, glow: 10 },
+    animations: {
+      scale: [
+        { time, value: 0.8, easing: 'easeOutBack' },
+        { time: Math.min(project.duration, time + 1.2), value: 1 }
+      ],
+      opacity: [
+        { time, value: 0, easing: 'linear' },
+        { time: Math.min(project.duration, time + 0.5), value: 1 }
+      ]
+    },
+    provenance: 'ai_generated',
+    sourceFps: isVid ? 60 : undefined
   };
 };

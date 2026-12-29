@@ -3,6 +3,37 @@ import { Layer } from '../types';
 import { getMediaTime } from '../utils/animation';
 import { resolveMediaUrl } from '../utils/mediaStore';
 
+const useMediaUrl = (mediaUrl: string) => {
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setFailed(false);
+    resolveMediaUrl(mediaUrl).then(
+      (url) => !cancelled && setSrc(url),
+      () => !cancelled && setFailed(true)
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [mediaUrl]);
+
+  return { src, failed, setFailed };
+};
+
+export const MediaImage: React.FC<{ mediaUrl: string; alt: string; className?: string }> = ({ mediaUrl, alt, className }) => {
+  const { src, failed } = useMediaUrl(mediaUrl);
+  if (failed) return <span className="text-[10px] text-rose-300 p-2">Media not found</span>;
+  return src ? <img src={src} alt={alt} className={className} /> : null;
+};
+
+export const MediaAudio: React.FC<{ mediaUrl: string }> = ({ mediaUrl }) => {
+  const { src, failed } = useMediaUrl(mediaUrl);
+  if (failed) return <span className="text-[10px] text-rose-300 p-2">Media not found</span>;
+  return src ? <audio src={src} controls className="w-full h-9" /> : null;
+};
+
 interface MediaViewProps {
   layer: Layer;
   time: number;
@@ -12,20 +43,7 @@ interface MediaViewProps {
 // Preview of an image, video or audio layer; video and audio follow the playhead
 export const MediaView: React.FC<MediaViewProps> = ({ layer, time, isPlaying }) => {
   const mediaRef = useRef<HTMLVideoElement & HTMLAudioElement>(null);
-  const [src, setSrc] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setFailed(false);
-    resolveMediaUrl(layer.mediaUrl!).then(
-      (url) => !cancelled && setSrc(url),
-      () => !cancelled && setFailed(true)
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [layer.mediaUrl]);
+  const { src, failed, setFailed } = useMediaUrl(layer.mediaUrl!);
 
   const mediaTime = getMediaTime(layer, time);
   const volume = layer.baseProps.volume ?? 1;
