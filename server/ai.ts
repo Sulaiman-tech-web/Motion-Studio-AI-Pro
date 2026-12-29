@@ -69,6 +69,7 @@ const callDatabase = async (fn: string, args: object, authorization: string) => 
   if (res.ok) return result;
   if (res.status === 401 || res.status === 403) throw new ApiError(401, 'Sign in again to use AI tools.');
   if (result?.message === 'insufficient_credits') throw new ApiError(402, 'You do not have enough credits.');
+  if (result?.message === 'daily_limit') throw new ApiError(429, 'The daily AI limit is reached. Try again tomorrow.');
   console.error('Database error', fn, res.status, result);
   throw new ApiError(502, 'Your credits could not be checked. Try again.');
 };
@@ -233,31 +234,22 @@ const generateVoice = (body: any) => {
   return { kind: 'voice', run };
 };
 
-// Every call costs real money, so on top of the credits both a single visitor and the whole day are capped.
-// shortcut: counters live in this process, move them to a shared store when running more than one instance
+// Stops a single visitor from flooding the server. Costs are capped in the database: credits per user and per day.
+// shortcut: counted per running instance, use a shared store when floods get through
 const createLimiter = () => {
   const perMinute = Number(process.env.AI_LIMIT_PER_MINUTE) || 10;
-  const perDay = Number(process.env.AI_LIMIT_PER_DAY) || 300;
   const hits = new Map<string, number>();
   let minute = 0;
-  let day = 0;
-  let dayHits = 0;
   return (req: Request, _res: Response, next: NextFunction) => {
     const now = Date.now();
     if (Math.floor(now / 60_000) !== minute) {
       minute = Math.floor(now / 60_000);
       hits.clear();
     }
-    if (Math.floor(now / 86_400_000) !== day) {
-      day = Math.floor(now / 86_400_000);
-      dayHits = 0;
-    }
     const ip = req.ip ?? '';
     const count = (hits.get(ip) ?? 0) + 1;
     hits.set(ip, count);
     if (count > perMinute) return next(new ApiError(429, 'Too many AI requests. Wait a minute.'));
-    if (dayHits >= perDay) return next(new ApiError(429, 'The daily AI limit is reached. Try again tomorrow.'));
-    dayHits++;
     next();
   };
 };

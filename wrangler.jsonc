@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "motion-studio-ai-pro",
+  // Built by "npm run build". Wrangler's own bundler picks browser versions of packages, which breaks Express.
+  "main": "build/worker.js",
+  "no_bundle": true,
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  // Close to the Supabase database in Singapore
+  "placement": { "region": "aws:ap-southeast-1" },
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  // Public values, same as in .env.production. POLLINATIONS_API_KEY is a secret: set it in the dashboard, never here.
+  "vars": {
+    "VITE_SUPABASE_URL": "https://glxdjvcbinmdqfieiywm.supabase.co",
+    "VITE_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_ZyOfaYb_Qp4e9TTJP78y1w_dBHJ4cH9"
+  }
+}
