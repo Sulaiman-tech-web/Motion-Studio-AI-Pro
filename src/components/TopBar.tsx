@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Sparkles,
   ChevronDown,
@@ -19,10 +19,15 @@ import {
   Palette,
   Volume2,
   Subtitles,
-  Layers
+  Layers,
+  Upload,
+  X
 } from 'lucide-react';
 import { ProjectState, EditorState, EditorAction, Layer, WorkspaceMode } from '../types';
 import { generateId } from '../utils/animation';
+import { createMediaLayer } from '../utils/importMedia';
+import { useAccount } from '../services/account';
+import { AccountMenu } from './AccountMenu';
 
 interface TopBarProps {
   project: ProjectState;
@@ -41,9 +46,13 @@ export const TopBar: React.FC<TopBarProps> = ({
   canRedo,
   dispatch
 }) => {
+  const { credits } = useAccount();
   const [isEditingName, setIsEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(project.name);
   const [showAddMenu, setShowAddMenu] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const uploadRef = useRef<HTMLInputElement>(null);
 
   const handleNameSubmit = () => {
     if (nameInput.trim()) {
@@ -162,19 +171,36 @@ export const TopBar: React.FC<TopBarProps> = ({
     dispatch({ type: 'ADD_LAYER', payload: newLayer });
     setShowAddMenu(false);
   };
+  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from<File>(e.target.files ?? []);
+    e.target.value = ''; // lets the same file be picked again
+    setShowAddMenu(false);
+    setUploadError(null);
+    setIsUploading(true);
+    const errors: string[] = [];
+    for (const file of files) {
+      try {
+        dispatch({ type: 'ADD_LAYER', payload: await createMediaLayer(file, project, editor.currentTime) });
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+    }
+    setIsUploading(false);
+    if (errors.length > 0) setUploadError(errors.join(' '));
+  };
 
   return (
     <header
       id="top-bar"
-      className="h-14 bg-neutral-950 border-b border-neutral-800 flex items-center justify-between px-3 md:px-5 shrink-0 z-20 text-neutral-200"
+      className="h-14 bg-neutral-950 border-b border-neutral-800 flex items-center justify-between gap-2 px-3 md:px-5 shrink-0 z-20 text-neutral-200 whitespace-nowrap"
     >
       {/* Brand & Project Identity */}
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-2.5 shrink-0">
         <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 via-indigo-600 to-purple-600 flex items-center justify-center shadow-lg shadow-blue-900/40 shrink-0">
           <Sparkles size={16} className="text-white" />
         </div>
         {!isMobile && (
-          <div className="font-semibold tracking-wide flex items-center gap-1.5 text-sm text-neutral-100">
+          <div className="font-semibold tracking-wide hidden min-[1700px]:flex items-center gap-1.5 text-sm text-neutral-100">
             <span>MOTION STUDIO AI</span>
             <span className="px-1.5 py-0.5 rounded bg-gradient-to-r from-blue-600 to-purple-600 text-white text-[10px] font-mono font-bold shadow-sm">
               PRO V6
@@ -205,14 +231,14 @@ export const TopBar: React.FC<TopBarProps> = ({
               className="text-xs md:text-sm text-neutral-300 font-medium hover:text-white transition flex items-center gap-1.5 px-2 py-1 rounded hover:bg-neutral-900"
               title="Click to rename project"
             >
-              <span className="truncate max-w-[110px] md:max-w-[150px]">{project.name}</span>
+              <span className="truncate max-w-[48px] min-[390px]:max-w-[80px] sm:max-w-[110px] md:max-w-[150px]">{project.name}</span>
               <ChevronDown size={13} className="text-neutral-500" />
             </button>
           )}
 
           {/* Master Resolution Pill */}
           {!isMobile && (
-            <div className="flex items-center gap-1.5 ml-2">
+            <div className="hidden 2xl:flex items-center gap-1.5 ml-2">
               <span
                 className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${
                   is4K
@@ -252,6 +278,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             return (
               <button
                 key={mode.id}
+                title={mode.label}
                 onClick={() => dispatch({ type: 'SET_WORKSPACE_MODE', payload: mode.id })}
                 className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
                   isActive
@@ -260,7 +287,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 }`}
               >
                 <Icon size={12} />
-                <span>{mode.label}</span>
+                <span className="hidden xl:inline">{mode.label}</span>
               </button>
             );
           })}
@@ -268,27 +295,51 @@ export const TopBar: React.FC<TopBarProps> = ({
       )}
 
       {/* Center / Action Toolbar */}
-      <div className="flex items-center gap-1.5 md:gap-2">
+      <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
         {/* Credits Balance Pill */}
-        <div
-          className="flex items-center gap-1.5 bg-neutral-900 border border-neutral-800 px-2.5 py-1 rounded-md text-xs"
-          title="Available AI Render Credits"
-        >
-          <Coins size={13} className="text-amber-400" />
-          <span className="font-mono font-bold text-amber-300">{editor.renderCredits ?? 1000}</span>
-          <span className="text-[10px] text-neutral-500 uppercase hidden lg:inline">Cr</span>
-        </div>
+        {credits !== null && (
+          <div
+            className="hidden lg:flex items-center gap-1.5 bg-neutral-900 border border-neutral-800 px-2.5 py-1 rounded-md text-xs"
+            title="Available AI Credits"
+          >
+            <Coins size={13} className="text-amber-400" />
+            <span className="font-mono font-bold text-amber-300">{credits}</span>
+            <span className="text-[10px] text-neutral-500 uppercase">Cr</span>
+          </div>
+        )}
 
         {/* Add Layer Menu */}
         <div className="relative">
+          <input
+            ref={uploadRef}
+            id="media-upload"
+            type="file"
+            accept="image/*,video/*,audio/*"
+            multiple
+            aria-label="Upload media"
+            onChange={handleUpload}
+            className="hidden"
+          />
+          {uploadError && (
+            <div
+              role="alert"
+              className="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-max max-w-[90vw] whitespace-normal flex items-start gap-2 text-xs text-rose-300 bg-rose-950 border border-rose-900 rounded-lg p-3 shadow-2xl"
+            >
+              <span>{uploadError}</span>
+              <button onClick={() => setUploadError(null)} title="Dismiss" className="shrink-0 hover:text-white">
+                <X size={14} />
+              </button>
+            </div>
+          )}
           <button
             id="btn-add-layer"
             onClick={() => setShowAddMenu(!showAddMenu)}
             className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-neutral-900 hover:bg-neutral-800 text-xs font-medium text-neutral-300 border border-neutral-800 transition hover:text-white"
-            title="Add Layer"
+            title={isUploading ? 'Importing media...' : 'Add Layer'}
+            disabled={isUploading}
           >
-            <Plus size={14} className="text-blue-400" />
-            <span className="hidden sm:inline">Add</span>
+            <Plus size={14} className={`text-blue-400 ${isUploading ? 'animate-spin' : ''}`} />
+            <span className="hidden 2xl:inline">Add</span>
           </button>
 
           {showAddMenu && (
@@ -296,6 +347,12 @@ export const TopBar: React.FC<TopBarProps> = ({
               className="absolute top-full right-0 mt-1.5 w-48 bg-neutral-900 border border-neutral-800 rounded-lg shadow-2xl py-1.5 z-50 flex flex-col"
               onMouseLeave={() => setShowAddMenu(false)}
             >
+              <button
+                onClick={() => uploadRef.current?.click()}
+                className="flex items-center gap-2.5 px-3 py-2 text-xs text-neutral-300 hover:text-white hover:bg-neutral-800 text-left transition"
+              >
+                <Upload size={14} className="text-emerald-400" /> Upload Media
+              </button>
               <button
                 onClick={handleAddText}
                 className="flex items-center gap-2.5 px-3 py-2 text-xs text-neutral-300 hover:text-white hover:bg-neutral-800 text-left transition"
@@ -330,7 +387,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           title={editor.autoKeyframe ? 'Auto Keyframe Enabled' : 'Auto Keyframe Disabled'}
         >
           <Key size={13} className={editor.autoKeyframe ? 'text-blue-400' : 'text-neutral-500'} />
-          <span className="hidden sm:inline">{editor.autoKeyframe ? 'AUTO ON' : 'AUTO OFF'}</span>
+          <span className="hidden 2xl:inline">{editor.autoKeyframe ? 'AUTO ON' : 'AUTO OFF'}</span>
         </button>
 
         {/* Undo / Redo */}
@@ -369,8 +426,10 @@ export const TopBar: React.FC<TopBarProps> = ({
           title={editor.isPlaying ? 'Pause Preview (Space)' : 'Play Preview (Space)'}
         >
           {editor.isPlaying ? <Pause size={14} /> : <MonitorPlay size={14} />}
-          {!isMobile && (editor.isPlaying ? 'Pause' : 'Preview')}
+          <span className="hidden lg:inline">{editor.isPlaying ? 'Pause' : 'Preview'}</span>
         </button>
+
+        <AccountMenu project={project} dispatch={dispatch} />
 
         {/* Export Button */}
         <button
@@ -380,7 +439,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           title="Export Video / Master 4K / 120 FPS"
         >
           <Download size={14} />
-          <span>Export V6</span>
+          <span className="hidden lg:inline">Export V6</span>
         </button>
       </div>
     </header>

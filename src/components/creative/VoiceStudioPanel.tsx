@@ -1,21 +1,35 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
-  Volume2,
   Mic,
   Sparkles,
-  Play,
-  Pause,
   BookOpen,
   Globe,
-  Sliders,
   Plus,
-  Trash2,
-  CheckCircle,
   Coins
 } from 'lucide-react';
-import { ProjectState, EditorState, EditorAction } from '../../types';
-import { GenerativeMediaProvider } from '../../services/generativeMediaProvider';
-import { generateId } from '../../utils/animation';
+import { ProjectState, EditorState, EditorAction, GeneratedAsset } from '../../types';
+import { AI_CREDITS, GenerativeMediaProvider } from '../../services/generativeMediaProvider';
+import { createAssetLayer } from '../../utils/importMedia';
+import { MediaAudio } from '../MediaView';
+
+type Language = 'en' | 'id' | 'es';
+
+const VOICES: Record<Language, { id: string; label: string }[]> = {
+  en: ['Ethan', 'Grant', 'Jasper', 'Harper', 'Iris', 'Olivia', 'Sage'].map((n) => ({ id: `en-US-${n}`, label: n })),
+  id: ['Grant', 'Harper'].map((n) => ({ id: `id-ID-${n}`, label: n })),
+  es: [
+    { id: 'es-MX-Alejo', label: 'Alejo (Mexico)' },
+    { id: 'es-MX-Valeria', label: 'Valeria (Mexico)' },
+    { id: 'es-ES-Marta', label: 'Marta (Spain)' }
+  ]
+};
+
+// Swaps whole words for their phonetic spelling before synthesis
+const applyPronunciation = (script: string, dictionary: Record<string, string>) =>
+  script
+    .split(/([\p{L}\p{N}]+)/u)
+    .map((word) => (Object.hasOwn(dictionary, word) ? dictionary[word] : word))
+    .join('');
 
 interface VoiceStudioPanelProps {
   project: ProjectState;
@@ -31,90 +45,28 @@ export const VoiceStudioPanel: React.FC<VoiceStudioPanelProps> = ({
   const [script, setScript] = useState(
     'Silence is not the absence of sound. It is the beginning of total creative clarity. Experience Aura Pro today.'
   );
-  const [language, setLanguage] = useState<'en' | 'id' | 'ja' | 'es'>('en');
-  const [voice, setVoice] = useState('Baritone Commercial Master');
-  const [emotion, setEmotion] = useState('Confident & Measured');
-  const [speed, setSpeed] = useState(1.0);
-  const [pitch, setPitch] = useState(0);
+  const [language, setLanguage] = useState<Language>('en');
+  const [voice, setVoice] = useState(VOICES.en[0].id);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [isPlayingPreview, setIsPlayingPreview] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [voiceAsset, setVoiceAsset] = useState<GeneratedAsset | null>(null);
   const [dictKey, setDictKey] = useState('');
   const [dictValue, setDictValue] = useState('');
 
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const provider = GenerativeMediaProvider.getInstance();
-
-  // Waveform visualization effect
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    let animId: number;
-    let phase = 0;
-
-    const render = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      const width = canvas.width;
-      const height = canvas.height;
-      const centerY = height / 2;
-
-      // Draw background grid
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, centerY);
-      ctx.lineTo(width, centerY);
-      ctx.stroke();
-
-      // Draw waveform bars
-      const numBars = 48;
-      const barWidth = width / numBars - 2;
-
-      for (let i = 0; i < numBars; i++) {
-        const x = i * (barWidth + 2);
-        const amp = isPlayingPreview
-          ? Math.sin(phase + i * 0.3) * 0.5 + Math.cos(phase * 1.5 + i * 0.2) * 0.4
-          : Math.sin(i * 0.2) * 0.3;
-        const barHeight = Math.max(4, Math.abs(amp) * (height * 0.7));
-
-        const gradient = ctx.createLinearGradient(0, centerY - barHeight / 2, 0, centerY + barHeight / 2);
-        gradient.addColorStop(0, '#3b82f6');
-        gradient.addColorStop(1, '#8b5cf6');
-
-        ctx.fillStyle = gradient;
-        ctx.fillRect(x, centerY - barHeight / 2, barWidth, barHeight);
-      }
-
-      if (isPlayingPreview) {
-        phase += 0.15;
-      }
-      animId = requestAnimationFrame(render);
-    };
-
-    render();
-    return () => cancelAnimationFrame(animId);
-  }, [isPlayingPreview]);
 
   const handleGenerateVoice = async () => {
     setIsGenerating(true);
-    dispatch({ type: 'DEDUCT_CREDITS', payload: 10 });
-
-    setTimeout(async () => {
-      const asset = await provider.generateVoice({
-        script,
-        voice,
-        language,
-        speed,
-        pitch,
-        emotion
-      });
+    setError(null);
+    try {
+      const asset = await provider.generateVoice({ script: applyPronunciation(script, pronunciationDict), voice });
       dispatch({ type: 'ADD_GENERATED_ASSET', payload: asset });
+      setVoiceAsset(asset);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
       setIsGenerating(false);
-      setIsPlayingPreview(true);
-      setTimeout(() => setIsPlayingPreview(false), 4000);
-    }, 600);
+    }
   };
 
   const handleAddPronunciation = () => {
@@ -150,19 +102,19 @@ export const VoiceStudioPanel: React.FC<VoiceStudioPanelProps> = ({
             </h2>
           </div>
           <p className="text-[11px] text-neutral-400 mt-0.5">
-            Multi-lingual neural voice synthesis with fine acoustic cadence, pitch modulation, and phonetic dictionaries.
+            Neural voiceover in English, Indonesian and Spanish, with a pronunciation dictionary.
           </p>
         </div>
 
         <div className="flex items-center gap-2 bg-neutral-950 border border-neutral-800 px-3 py-1.5 rounded-lg text-xs">
           <Coins size={14} className="text-amber-400" />
-          <span className="text-neutral-400">10 Credits / Generation</span>
+          <span className="text-neutral-400">{AI_CREDITS.voice} Credits / Generation</span>
         </div>
       </div>
 
       {/* Script & Voice Setup Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Left 2 Cols: Script input & Waveform */}
+        {/* Left 2 Cols: Script input & Player */}
         <div className="lg:col-span-2 space-y-3">
           <div className="bg-neutral-900/80 border border-neutral-800 rounded-xl p-4 space-y-3">
             <div className="flex items-center justify-between">
@@ -173,62 +125,65 @@ export const VoiceStudioPanel: React.FC<VoiceStudioPanelProps> = ({
                 <Globe size={11} className="text-blue-400" />
                 <select
                   value={language}
-                  onChange={(e) => setLanguage(e.target.value as any)}
+                  onChange={(e) => {
+                    const next = e.target.value as Language;
+                    setLanguage(next);
+                    setVoice(VOICES[next][0].id);
+                  }}
                   className="bg-neutral-950 text-white rounded px-2 py-0.5 text-[11px] outline-none border border-neutral-800"
                 >
                   <option value="en">English (US Master)</option>
                   <option value="id">Indonesian (Bahasa Natural)</option>
-                  <option value="ja">Japanese (Tokyo Studio)</option>
-                  <option value="es">Spanish (Castilian/LatAm)</option>
+                  <option value="es">Spanish</option>
                 </select>
               </div>
             </div>
 
             <textarea
               rows={3}
+              maxLength={1800}
               value={script}
               onChange={(e) => setScript(e.target.value)}
               className="w-full bg-neutral-950 border border-neutral-800 rounded-lg p-3 text-xs text-white outline-none focus:border-emerald-500 resize-none"
             />
 
-            {/* Live Waveform Preview */}
-            <div>
-              <div className="flex items-center justify-between text-[10px] text-neutral-400 mb-1">
-                <span>Neural Audio Waveform</span>
-                <span>{isPlayingPreview ? 'Synthesizing Stream...' : 'Idle'}</span>
-              </div>
-              <div className="bg-neutral-950 border border-neutral-800 rounded-lg p-2 h-20 flex items-center justify-center">
-                <canvas ref={canvasRef} width={480} height={70} className="w-full h-full" />
-              </div>
-            </div>
+            {error && (
+              <p role="alert" className="text-[11px] text-rose-300 bg-rose-950/60 border border-rose-900 rounded-lg p-2">
+                {error}
+              </p>
+            )}
+            {voiceAsset && <MediaAudio mediaUrl={voiceAsset.assetUrl} />}
 
             {/* Controls */}
             <div className="flex items-center justify-between pt-1">
               <button
-                onClick={() => setIsPlayingPreview(!isPlayingPreview)}
-                className="text-xs bg-neutral-800 hover:bg-neutral-700 text-neutral-200 px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 border border-neutral-700"
+                onClick={() =>
+                  dispatch({ type: 'ADD_LAYER', payload: createAssetLayer(voiceAsset!, project, editor.currentTime) })
+                }
+                disabled={!voiceAsset}
+                className="text-xs bg-neutral-800 hover:bg-neutral-700 text-neutral-200 px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 border border-neutral-700 disabled:opacity-40"
               >
-                {isPlayingPreview ? <Pause size={13} /> : <Play size={13} />}
-                <span>{isPlayingPreview ? 'Stop Preview' : 'Test Acoustic Preview'}</span>
+                <Plus size={13} />
+                <span>Add to Timeline</span>
               </button>
 
               <button
                 onClick={handleGenerateVoice}
                 disabled={isGenerating}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-4 py-2 rounded-lg transition flex items-center gap-1.5 shadow-lg shadow-emerald-900/30"
+                className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-4 py-2 rounded-lg transition flex items-center gap-1.5 shadow-lg shadow-emerald-900/30 disabled:opacity-50"
               >
                 <Sparkles size={14} />
-                <span>{isGenerating ? 'Synthesizing...' : 'Generate Voiceover (10 Cr)'}</span>
+                <span>{isGenerating ? 'Synthesizing...' : `Generate Voiceover (${AI_CREDITS.voice} Cr)`}</span>
               </button>
             </div>
           </div>
         </div>
 
-        {/* Right Col: Persona, Modulators & Pronunciation Dictionary */}
+        {/* Right Col: Voice & Pronunciation Dictionary */}
         <div className="space-y-4">
           <div className="bg-neutral-900/80 border border-neutral-800 rounded-xl p-4 space-y-3 text-xs">
             <h3 className="text-[10px] font-bold uppercase text-neutral-400 tracking-wider">
-              Voice Persona & Cadence
+              Voice
             </h3>
 
             <div>
@@ -238,59 +193,12 @@ export const VoiceStudioPanel: React.FC<VoiceStudioPanelProps> = ({
                 onChange={(e) => setVoice(e.target.value)}
                 className="w-full bg-neutral-950 border border-neutral-800 rounded px-2.5 py-1.5 text-white outline-none"
               >
-                <option value="Baritone Commercial Master">Baritone Commercial Master (Deep, Warm)</option>
-                <option value="Luxury Sophistication">Luxury Sophistication (Smooth, Intimate)</option>
-                <option value="Energetic Tech Creator">Energetic Tech Creator (Crisp, Fast)</option>
-                <option value="Cinematic Documentary">Cinematic Documentary (Solemn, Authoritative)</option>
+                {VOICES[language].map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
               </select>
-            </div>
-
-            <div>
-              <label className="text-[10px] text-neutral-500 block mb-1">Emotion Preset</label>
-              <select
-                value={emotion}
-                onChange={(e) => setEmotion(e.target.value)}
-                className="w-full bg-neutral-950 border border-neutral-800 rounded px-2.5 py-1.5 text-white outline-none"
-              >
-                <option value="Confident & Measured">Confident & Measured</option>
-                <option value="Dynamic & Inspirational">Dynamic & Inspirational</option>
-                <option value="Quiet Luxury Whisper">Quiet Luxury Whisper</option>
-                <option value="Urgent Action">Urgent Call to Action</option>
-              </select>
-            </div>
-
-            <div className="space-y-2 pt-1">
-              <div>
-                <div className="flex justify-between text-[10px] text-neutral-400 mb-0.5">
-                  <span>Speed</span>
-                  <span className="font-mono">{speed.toFixed(2)}x</span>
-                </div>
-                <input
-                  type="range"
-                  min="0.75"
-                  max="1.5"
-                  step="0.05"
-                  value={speed}
-                  onChange={(e) => setSpeed(Number(e.target.value))}
-                  className="w-full accent-emerald-500"
-                />
-              </div>
-
-              <div>
-                <div className="flex justify-between text-[10px] text-neutral-400 mb-0.5">
-                  <span>Pitch</span>
-                  <span className="font-mono">{pitch > 0 ? `+${pitch}` : pitch} semitones</span>
-                </div>
-                <input
-                  type="range"
-                  min="-6"
-                  max="6"
-                  step="1"
-                  value={pitch}
-                  onChange={(e) => setPitch(Number(e.target.value))}
-                  className="w-full accent-emerald-500"
-                />
-              </div>
             </div>
           </div>
 

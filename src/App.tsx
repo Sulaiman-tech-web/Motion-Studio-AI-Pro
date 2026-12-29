@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef, useReducer, useCallback } from 'react';
-import { initialState, historyReducer } from './store';
+import { historyReducer, initialState, loadInitialState, saveProject } from './store';
 import { TopBar, DesktopWorkspace, MobileWorkspace, ExportModal } from './components';
 
 export default function App() {
-  const [state, dispatch] = useReducer(historyReducer, initialState);
+  const [state, dispatch] = useReducer(historyReducer, initialState, loadInitialState);
   const { project, editor } = state.present;
   const requestRef = useRef<number | undefined>(undefined);
   const lastTimeRef = useRef<number | undefined>(undefined);
@@ -14,16 +14,21 @@ export default function App() {
   // Temporary UI State for Dragging
   const [dragState, setDragState] = useState<any>(null);
 
-  // Autosave to localStorage
+  // Autosave to localStorage (an untouched tab never overwrites another tab's work)
+  const savedProjectRef = useRef(project);
   useEffect(() => {
-    const timer = setTimeout(() => {
-      try {
-        localStorage.setItem('motion_studio_v4_autosave', JSON.stringify(project));
-      } catch {
-        // ignore
-      }
-    }, 4000);
-    return () => clearTimeout(timer);
+    if (project === savedProjectRef.current) return;
+    const save = () => {
+      saveProject(project);
+      savedProjectRef.current = project;
+    };
+    const timer = setTimeout(save, 4000);
+    // Closing or reloading inside the debounce window must not lose the last edit
+    window.addEventListener('pagehide', save);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('pagehide', save);
+    };
   }, [project]);
 
   useEffect(() => {

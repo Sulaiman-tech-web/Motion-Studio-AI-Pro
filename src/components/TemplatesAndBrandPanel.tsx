@@ -13,6 +13,7 @@ import {
   Sliders
 } from 'lucide-react';
 import { ProjectState, EditorState, EditorAction, Layer } from '../types';
+import { initialBrandKit } from '../store';
 import { generateId } from '../utils/animation';
 
 interface TemplatesAndBrandPanelProps {
@@ -218,6 +219,8 @@ export const TemplatesAndBrandPanel: React.FC<TemplatesAndBrandPanelProps> = ({
       type: 'UPDATE_PROJECT_SETTINGS',
       payload: {
         brandKit: {
+          ...initialBrandKit,
+          ...project.brandKit,
           primaryColor,
           secondaryColor,
           accentColor,

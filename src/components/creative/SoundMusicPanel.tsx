@@ -42,7 +42,6 @@ export const SoundMusicPanel: React.FC<SoundMusicPanelProps> = ({
 
   const handleGenerateSFX = async () => {
     setIsGeneratingSfx(true);
-    dispatch({ type: 'DEDUCT_CREDITS', payload: 5 });
 
     setTimeout(async () => {
       const asset = await provider.generateSFX({ type: sfxType, intensity: sfxIntensity });
@@ -53,7 +52,6 @@ export const SoundMusicPanel: React.FC<SoundMusicPanelProps> = ({
 
   const handleGenerateMusic = async () => {
     setIsGeneratingMusic(true);
-    dispatch({ type: 'DEDUCT_CREDITS', payload: 25 });
 
     setTimeout(async () => {
       const asset = await provider.generateMusic({
@@ -92,6 +90,10 @@ export const SoundMusicPanel: React.FC<SoundMusicPanelProps> = ({
         </div>
       </div>
 
+      <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg p-2">
+        Demo only: this panel does not produce sound yet. Use Upload Media in the Add menu for real music and effects.
+      </p>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Left: Text-to-SFX */}
         <div className="bg-neutral-900/80 border border-neutral-800 rounded-xl p-4 space-y-3.5">
@@ -102,9 +104,6 @@ export const SoundMusicPanel: React.FC<SoundMusicPanelProps> = ({
                 Text-to-SFX Sound FX Generator
               </h3>
             </div>
-            <span className="text-[10px] font-mono text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
-              5 Credits
-            </span>
           </div>
 
           <div className="grid grid-cols-3 gap-2">
@@ -151,7 +150,7 @@ export const SoundMusicPanel: React.FC<SoundMusicPanelProps> = ({
             className="w-full bg-neutral-800 hover:bg-neutral-750 text-white font-bold text-xs py-2 rounded-lg transition flex items-center justify-center gap-1.5 border border-neutral-700"
           >
             {isGeneratingSfx ? <RotateCcw size={13} className="animate-spin" /> : <Sparkles size={13} />}
-            <span>{isGeneratingSfx ? 'Synthesizing SFX...' : 'Generate SFX Clip (5 Cr)'}</span>
+            <span>{isGeneratingSfx ? 'Synthesizing SFX...' : 'Generate SFX Clip'}</span>
           </button>
         </div>
 
@@ -164,9 +163,6 @@ export const SoundMusicPanel: React.FC<SoundMusicPanelProps> = ({
                 Generative Soundtrack Engine
               </h3>
             </div>
-            <span className="text-[10px] font-mono text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20">
-              25 Credits
-            </span>
           </div>
 
           <div className="space-y-2.5 text-xs">
@@ -233,7 +229,7 @@ export const SoundMusicPanel: React.FC<SoundMusicPanelProps> = ({
             className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs py-2 rounded-lg transition flex items-center justify-center gap-1.5 shadow-lg shadow-indigo-900/30"
           >
             {isGeneratingMusic ? <RotateCcw size={13} className="animate-spin" /> : <Sparkles size={13} />}
-            <span>{isGeneratingMusic ? 'Synthesizing Soundtrack...' : 'Generate 15s Soundtrack (25 Cr)'}</span>
+            <span>{isGeneratingMusic ? 'Synthesizing Soundtrack...' : 'Generate 15s Soundtrack'}</span>
           </button>
         </div>
       </div>

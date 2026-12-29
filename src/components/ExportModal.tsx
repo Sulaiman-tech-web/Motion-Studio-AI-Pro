@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { isValidProject } from '../store';
 import {
   Download,
   X,
@@ -99,7 +100,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, editor, dispa
   if (!editor.showExportDialog) return null;
 
   const estimate = calculateRenderEstimate(project, config);
-  const preflight = runPreflightCheck(project, config, editor.renderCredits);
+  const qcPercent = (idx: number) =>
+    Math.round((idx / ((lastExportItem?.validation?.previewThumbnails.length ?? 2) - 1)) * 100);
+  const preflight = runPreflightCheck(project, config);
 
   const handleApplyQuickPreset = (presetConfig: Partial<ExportConfig>) => {
     setConfig((prev) => ({
@@ -138,7 +141,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, editor, dispa
       setLastExportItem(item);
       setHistoryItems((prev) => [item, ...prev]);
       setIsRendering(false);
-      dispatch({ type: 'DEDUCT_CREDITS', payload: estimate.computeUnits });
     } catch (err: any) {
       console.error(err);
       setErrorMsg(err.message || 'Export error encountered.');
@@ -154,7 +156,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, editor, dispa
     reader.onload = (ev) => {
       try {
         const parsed = JSON.parse(ev.target?.result as string);
-        if (parsed.layers && parsed.resolution) {
+        if (isValidProject(parsed)) {
           dispatch({ type: 'LOAD_PROJECT', payload: parsed });
           dispatch({ type: 'TOGGLE_EXPORT', payload: false });
         } else {
@@ -198,12 +200,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, editor, dispa
           </div>
 
           <div className="flex items-center gap-3">
-            {/* Compute Units Pill */}
-            <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-900 border border-neutral-800 text-[11px] font-mono text-neutral-400">
-              <Cpu size={12} className="text-blue-400" />
-              <span>{editor.renderCredits} Credits</span>
-            </div>
-
             <button
               onClick={() => dispatch({ type: 'TOGGLE_EXPORT', payload: false })}
               className="text-neutral-500 hover:text-white p-1 rounded-md transition"
@@ -706,14 +702,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, editor, dispa
                 <span className="flex items-center gap-1.5 text-emerald-400">
                   <CheckCircle2 size={14} /> Quality Control Verification Check (0% - 100%)
                 </span>
-                <span className="text-[10px] font-mono text-neutral-400">PASSED 5/5 STAGES</span>
+                <span className="text-[10px] font-mono text-neutral-400">
+                  {lastExportItem.validation.durationOk && lastExportItem.validation.frameCountOk
+                    ? 'DURATION & FRAME COUNT OK'
+                    : 'DURATION OR FRAME COUNT MISMATCH'}
+                </span>
               </div>
               <div className="grid grid-cols-5 gap-1.5">
                 {lastExportItem.validation.previewThumbnails.map((thumb, idx) => (
                   <div key={idx} className="relative rounded overflow-hidden border border-neutral-800">
-                    <img src={thumb} alt={`QC ${idx * 25}%`} className="w-full h-12 object-cover" />
+                    <img src={thumb} alt={`QC ${qcPercent(idx)}%`} className="w-full h-12 object-cover" />
                     <span className="absolute bottom-0.5 right-1 text-[9px] font-mono bg-black/80 px-1 rounded text-white">
-                      {idx * 25}%
+                      {qcPercent(idx)}%
                     </span>
                   </div>
                 ))}

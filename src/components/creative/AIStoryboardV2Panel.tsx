@@ -16,7 +16,8 @@ import {
   Camera
 } from 'lucide-react';
 import { ProjectState, EditorState, EditorAction, StoryboardSceneV2 } from '../../types';
-import { GenerativeMediaProvider } from '../../services/generativeMediaProvider';
+import { AI_CREDITS, GenerativeMediaProvider } from '../../services/generativeMediaProvider';
+import { MediaImage } from '../MediaView';
 import { generateId } from '../../utils/animation';
 
 interface AIStoryboardV2PanelProps {
@@ -34,6 +35,7 @@ export const AIStoryboardV2Panel: React.FC<AIStoryboardV2PanelProps> = ({
   const [activeSceneId, setActiveSceneId] = useState<string>(scenes[0]?.id || '');
   const [isBuilding, setIsBuilding] = useState(false);
   const [generatingSceneId, setGeneratingSceneId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const provider = GenerativeMediaProvider.getInstance();
 
@@ -50,25 +52,25 @@ export const AIStoryboardV2Panel: React.FC<AIStoryboardV2PanelProps> = ({
 
   const handleRegenerateSceneMedia = async (scene: StoryboardSceneV2) => {
     setGeneratingSceneId(scene.id);
-    const asset = await provider.generateImage({
-      prompt: `${scene.visualDescription} cinematic 8k studio shot`,
-      aspectRatio: '16:9',
-      style: 'Cinematic High Contrast',
-      quality: 'balanced'
-    });
+    setError(null);
+    try {
+      const asset = await provider.generateImage({
+        prompt: scene.visualDescription,
+        aspectRatio: '16:9',
+        style: 'Cinematic High Contrast',
+        quality: 'balanced'
+      });
 
-    dispatch({ type: 'ADD_GENERATED_ASSET', payload: asset });
-    dispatch({
-      type: 'UPDATE_STORYBOARD_SCENE',
-      payload: {
-        id: scene.id,
-        updates: {
-          thumbnailUrl: asset.assetUrl,
-          status: 'ready'
-        }
-      }
-    });
-    setGeneratingSceneId(null);
+      dispatch({ type: 'ADD_GENERATED_ASSET', payload: asset });
+      dispatch({
+        type: 'UPDATE_STORYBOARD_SCENE',
+        payload: { id: scene.id, updates: { thumbnailUrl: asset.assetUrl, status: 'ready' } }
+      });
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setGeneratingSceneId(null);
+    }
   };
 
   const handleAddScene = () => {
@@ -154,6 +156,11 @@ export const AIStoryboardV2Panel: React.FC<AIStoryboardV2PanelProps> = ({
 
       {/* Main Content: Storyboard Scenes Grid & Detail Panel */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {error && (
+          <p role="alert" className="text-[11px] text-rose-300 bg-rose-950/60 border border-rose-900 rounded-lg p-2">
+            {error}
+          </p>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
           {scenes.map((scene) => {
             const isSelected = activeSceneId === scene.id;
@@ -202,8 +209,8 @@ export const AIStoryboardV2Panel: React.FC<AIStoryboardV2PanelProps> = ({
                   {/* Thumbnail & Visual Preview */}
                   <div className="relative aspect-video rounded-lg overflow-hidden bg-neutral-950 border border-neutral-800 mb-2.5 flex items-center justify-center group">
                     {scene.thumbnailUrl ? (
-                      <img
-                        src={scene.thumbnailUrl}
+                      <MediaImage
+                        mediaUrl={scene.thumbnailUrl}
                         alt={scene.title}
                         className="w-full h-full object-cover"
                       />
@@ -223,7 +230,7 @@ export const AIStoryboardV2Panel: React.FC<AIStoryboardV2PanelProps> = ({
                           e.stopPropagation();
                           handleRegenerateSceneMedia(scene);
                         }}
-                        disabled={isGenerating}
+                        disabled={generatingSceneId !== null}
                         className="text-[10px] font-bold bg-blue-600 hover:bg-blue-500 text-white px-2.5 py-1 rounded-md shadow flex items-center gap-1"
                       >
                         {isGenerating ? <RotateCcw size={11} className="animate-spin" /> : <Sparkles size={11} />}
@@ -279,7 +286,7 @@ export const AIStoryboardV2Panel: React.FC<AIStoryboardV2PanelProps> = ({
                         className="text-xs font-semibold bg-blue-600/20 text-blue-400 hover:bg-blue-600/30 border border-blue-500/30 px-3 py-1 rounded-lg transition flex items-center gap-1.5"
                       >
                         <Sparkles size={12} />
-                        <span>Regenerate Media (15 Cr)</span>
+                        <span>Regenerate Media ({AI_CREDITS.image.balanced} Cr)</span>
                       </button>
                     </div>
                   </div>

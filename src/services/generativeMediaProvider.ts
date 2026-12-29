@@ -1,13 +1,22 @@
 import {
   CreativeBrief,
   StoryboardSceneV2,
-  ScriptScene,
   GeneratedAsset,
   BrandKitV2,
   ProjectState,
   CreativeReviewReport
 } from '../types';
 import { generateId } from '../utils/animation';
+import { importMediaFile } from '../utils/importMedia';
+import { getAccessToken, refreshCredits } from './account';
+
+// Shown before generating. The server charges the prices in the ai_prices table: keep both the same.
+export const AI_CREDITS = {
+  brief: 2,
+  storyboard: 3,
+  voice: 10,
+  image: { fast: 11, balanced: 15, quality: 23, max: 33 }
+};
 
 export interface GenerateImageParams {
   prompt: string;
@@ -32,10 +41,6 @@ export interface GenerateVideoParams {
 export interface GenerateVoiceParams {
   script: string;
   voice: string;
-  language: 'en' | 'id' | 'ja' | 'es';
-  speed: number;
-  pitch?: number;
-  emotion?: string;
 }
 
 export interface GenerateMusicParams {
@@ -51,6 +56,30 @@ export interface GenerateSFXParams {
   intensity: number;
 }
 
+const requestAi = async (path: string, body: object): Promise<Response> => {
+  const token = await getAccessToken();
+  let res: Response;
+  try {
+    res = await fetch(`/api/ai/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body)
+    });
+  } catch {
+    throw new Error('The server could not be reached. Check your connection.');
+  }
+  void refreshCredits();
+  // A static host answers unknown paths with its own HTML page
+  if (res.headers.get('content-type')?.startsWith('text/html')) {
+    throw new Error('The AI server is not running. Start the app with "npm run dev" or "npm start".');
+  }
+  if (!res.ok) {
+    const { error } = await res.json().catch(() => ({ error: null }));
+    throw new Error(error || `AI request failed (${res.status}).`);
+  }
+  return res;
+};
+
 export class GenerativeMediaProvider {
   private static instance: GenerativeMediaProvider;
 
@@ -59,31 +88,6 @@ export class GenerativeMediaProvider {
       GenerativeMediaProvider.instance = new GenerativeMediaProvider();
     }
     return GenerativeMediaProvider.instance;
-  }
-
-  // Credit calculation table based on task and quality
-  public estimateCredits(task: string, quality: 'fast' | 'balanced' | 'quality' | 'max' = 'balanced'): number {
-    const multiplier = quality === 'fast' ? 0.7 : quality === 'balanced' ? 1.0 : quality === 'quality' ? 1.5 : 2.2;
-    switch (task) {
-      case 'image':
-        return Math.round(15 * multiplier);
-      case 'video':
-        return Math.round(60 * multiplier);
-      case 'voice':
-        return Math.round(10 * multiplier);
-      case 'music':
-        return Math.round(25 * multiplier);
-      case 'sfx':
-        return Math.round(5 * multiplier);
-      case 'broll':
-        return Math.round(30 * multiplier);
-      case 'cutout':
-        return 8;
-      case 'upscale':
-        return 40;
-      default:
-        return 10;
-    }
   }
 
   // Generate SVG Graphic Data URL for simulated high-detail generated assets
@@ -132,43 +136,27 @@ export class GenerativeMediaProvider {
 
   // Text-To-Image
   public async generateImage(params: GenerateImageParams): Promise<GeneratedAsset> {
-    const id = `asset_img_${generateId()}`;
-    const seed = params.seed || Math.floor(Math.random() * 9999999);
-    
-    // Choose dynamic color palette based on prompt
-    const isTech = /tech|cyber|blue|neon|digital/i.test(params.prompt);
-    const isLuxury = /luxury|gold|premium|black|dark/i.test(params.prompt);
-    const bgGradient: [string, string] = isLuxury
-      ? ['#141416', '#08080a']
-      : isTech
-      ? ['#0b132b', '#1c2541']
-      : ['#1e1b4b', '#0f172a'];
-    const accent = isLuxury ? '#f59e0b' : isTech ? '#38bdf8' : '#818cf8';
-
-    const dims = params.aspectRatio === '9:16' ? { w: 720, h: 1280 } : params.aspectRatio === '1:1' ? { w: 1080, h: 1080 } : { w: 1280, h: 720 };
-    const assetUrl = this.createSvgDataUrl(
-      params.prompt.slice(0, 32).toUpperCase(),
-      `STYLE: ${params.style.toUpperCase()} • SEED #${seed}`,
-      bgGradient,
-      accent,
-      'Image',
-      dims.w,
-      dims.h
-    );
+    const seed = params.seed ?? Math.floor(Math.random() * 9999999);
+    const res = await requestAi('image', {
+      ...params,
+      prompt: `${params.prompt}. Style: ${params.style}`,
+      seed
+    });
+    const blob = await res.blob();
+    const media = await importMediaFile(new File([blob], 'AI image', { type: blob.type }));
 
     return {
-      id,
-      provider: 'OmniStudio GenEngine V6',
+      id: `asset_img_${generateId()}`,
+      provider: 'Pollinations',
       generationType: 'image',
       prompt: params.prompt,
       negativePrompt: params.negativePrompt,
       seed,
       settings: { ...params },
       status: 'ready',
-      assetUrl,
-      previewUrl: assetUrl,
-      width: dims.w,
-      height: dims.h,
+      assetUrl: media.mediaUrl,
+      width: media.w,
+      height: media.h,
       createdAt: Date.now(),
       version: 1,
       lineage: ['root']
@@ -213,27 +201,19 @@ export class GenerativeMediaProvider {
 
   // Text-To-Voiceover
   public async generateVoice(params: GenerateVoiceParams): Promise<GeneratedAsset> {
-    const id = `asset_vo_${generateId()}`;
-    const words = params.script.trim().split(/\s+/).length;
-    const duration = Math.max(2, Math.round(words / 2.8 / params.speed));
-
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="120" viewBox="0 0 600 120">
-      <rect width="600" height="120" rx="12" fill="#171717"/>
-      <path d="M 20 60 Q 50 20, 80 60 T 140 60 T 200 60 T 260 60 T 320 60 T 380 60 T 440 60 T 500 60 T 560 60" fill="none" stroke="#3b82f6" stroke-width="3"/>
-      <text x="30" y="32" fill="#60a5fa" font-family="system-ui" font-size="12" font-weight="700">VOICEOVER: ${params.voice.toUpperCase()} (${params.language.toUpperCase()})</text>
-      <text x="30" y="100" fill="#9ca3af" font-family="system-ui" font-size="11">"${params.script.slice(0, 60)}..."</text>
-    </svg>`;
+    const blob = await (await requestAi('voice', params)).blob();
+    const media = await importMediaFile(new File([blob], 'AI voiceover', { type: blob.type }));
 
     return {
-      id,
-      provider: 'NeuralTTS Studio Pro',
+      id: `asset_vo_${generateId()}`,
+      provider: 'Pollinations',
       generationType: 'voice',
       prompt: params.script,
-      seed: 42,
+      seed: 0,
       settings: { ...params },
       status: 'ready',
-      assetUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
-      duration,
+      assetUrl: media.mediaUrl,
+      duration: media.duration,
       createdAt: Date.now(),
       version: 1,
       lineage: ['root']
@@ -279,7 +259,7 @@ export class GenerativeMediaProvider {
   }
 
   // Product Cutout with Studio Lighting
-  public async generateCutout(parentAsset: GeneratedAsset): Promise<GeneratedAsset> {
+  public async generateCutout(prompt: string, seed: number): Promise<GeneratedAsset> {
     const id = `asset_cutout_${generateId()}`;
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800">
       <defs>
@@ -305,136 +285,33 @@ export class GenerativeMediaProvider {
 
     return {
       id,
-      parentAssetId: parentAsset.id,
       provider: 'SmartMatte Product Cutout V6',
       generationType: 'cutout',
-      prompt: `Isolated subject from: ${parentAsset.prompt}`,
-      seed: parentAsset.seed,
+      prompt: `Isolated subject from: ${prompt}`,
+      seed,
       settings: { transparent: true, shadow: 'studio_contact' },
       status: 'ready',
       assetUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
       width: 800,
       height: 800,
       createdAt: Date.now(),
-      version: parentAsset.version + 1,
-      lineage: [...parentAsset.lineage, parentAsset.id]
+      version: 1,
+      lineage: ['root']
     };
   }
 
   // Creative Brief Generator
-  public generateCreativeBrief(prompt: string, brandKit?: BrandKitV2): CreativeBrief {
-    const isHeadphone = /headphone|audio|sound|ear/i.test(prompt);
-    const isFashion = /fashion|cloth|wear|luxury/i.test(prompt);
-
-    return {
-      id: `brief_${generateId()}`,
-      projectObjective: prompt.trim() || 'Create a high-impact commercial showcasing cutting-edge product innovations.',
-      product: isHeadphone ? 'Aura Pro Wireless ANC Headphones' : isFashion ? 'Lumina Minimalist Urban Line' : 'Apex Dynamic Device',
-      audience: 'Tech-savvy early adopters, creators & executive professionals (Ages 22-40)',
-      platform: 'Omni-channel',
-      duration: 15,
-      aspectRatio: '16:9',
-      visualStyle: 'Dark luxury cinematic with dramatic rim lighting and kinetic particle accents',
-      brandPersonality: brandKit?.brandTone || 'Confident, Minimal, Innovative, High-Performance',
-      keyMessage: 'Engineered for pure focus and uncompromised sound fidelity.',
-      cta: brandKit?.ctaStyle || 'Experience Pure Sound • Order Now at motionstudio.ai',
-      voiceStyle: 'Deep, measured, sophisticated baritone with subtle warmth',
-      musicStyle: 'Minimalist electronic build-up with sub-bass drop and crisp atmospheric transients',
-      requiredAssets: 'Product Hero Cutout, Studio Pedestal Shot, Feature Callout Highlights',
-      restrictions: 'No cluttered text, preserve 80% action-safe boundaries, avoid flashy neon strobe effects'
-    };
+  public async generateCreativeBrief(prompt: string, brandKit?: BrandKitV2): Promise<CreativeBrief> {
+    const brief = await (await requestAi('brief', { prompt, brandTone: brandKit?.brandTone })).json();
+    return { ...brief, id: `brief_${generateId()}` };
   }
 
   // Storyboard Generator V2 from Creative Brief
-  public generateStoryboard(brief: CreativeBrief): StoryboardSceneV2[] {
-    return [
-      {
-        id: `sc_1_${generateId()}`,
-        sceneNumber: 1,
-        startSec: 0,
-        endSec: 3,
-        phase: 'Hook',
-        title: 'The Silent Awakening',
-        visualDescription: 'Extreme macro close-up of the acoustic mesh and titanium hinge floating out of total darkness.',
-        cameraDirection: 'Slow push-in with 15° clockwise orbit simulation',
-        voiceover: 'Silence is not the absence of sound.',
-        onScreenText: 'FEEL EVERY DETAIL',
-        brollPrompt: 'Soundwaves rippling through ferrofluid in 120 FPS slow motion',
-        musicDirection: 'Sub-bass atmospheric drone with rising high-frequency chime',
-        transition: 'cut',
-        thumbnailUrl: this.createSvgDataUrl('SCENE 01: THE HOOK', '0.0s - 3.0s • MACRO REVEAL', ['#050508', '#111827'], '#3b82f6', 'Scene 1'),
-        status: 'ready'
-      },
-      {
-        id: `sc_2_${generateId()}`,
-        sceneNumber: 2,
-        startSec: 3,
-        endSec: 7,
-        phase: 'Feature',
-        title: 'Adaptive Acoustic Core',
-        visualDescription: 'Exploded internal acoustic chamber demonstrating real-time hybrid noise cancellation diaphragm.',
-        cameraDirection: 'Parallax pan right revealing glowing audio waveform lines',
-        voiceover: 'It is the precision of your world.',
-        onScreenText: '40dB HYBRID ANC',
-        brollPrompt: 'Urban street ambient sounds fading into crystalline acoustic clarity',
-        musicDirection: 'Percussive synth pulses enter at 128 BPM',
-        transition: 'slide',
-        thumbnailUrl: this.createSvgDataUrl('SCENE 02: FEATURE CALLOUT', '3.0s - 7.0s • EXPLODED CORE', ['#09090b', '#1e1b4b'], '#8b5cf6', 'Scene 2'),
-        status: 'ready'
-      },
-      {
-        id: `sc_3_${generateId()}`,
-        sceneNumber: 3,
-        startSec: 7,
-        endSec: 11,
-        phase: 'Experience',
-        title: 'Uncompromised Momentum',
-        visualDescription: 'Lifestyle B-roll: Creator walking through futuristic glass architecture with wireless freedom.',
-        cameraDirection: 'Dynamic tracking shot with smooth optical motion blur',
-        voiceover: 'Designed for relentless focus, wherever your craft takes you.',
-        onScreenText: '60-HR BATTERY LIFE',
-        brollPrompt: 'Modern minimalist studio overlooking city skyline at golden hour',
-        musicDirection: 'Full harmonic drop with rich electronic bassline',
-        transition: 'zoom',
-        thumbnailUrl: this.createSvgDataUrl('SCENE 03: LIFESTYLE B-ROLL', '7.0s - 11.0s • MOMENTUM', ['#0f172a', '#1e293b'], '#10b981', 'Scene 3'),
-        status: 'ready'
-      },
-      {
-        id: `sc_4_${generateId()}`,
-        sceneNumber: 4,
-        startSec: 11,
-        endSec: 15,
-        phase: 'CTA',
-        title: 'Ascend to Pure Audio',
-        visualDescription: 'Sleek product hero lockup with glowing logo badge and illuminated call-to-action button.',
-        cameraDirection: 'Center lock with subtle lens light sweep',
-        voiceover: 'Hear tomorrow, today. Available now.',
-        onScreenText: brief.cta || 'EXPERIENCE PURE SOUND',
-        brollPrompt: 'Sleek packaging opening with magnetic snap',
-        musicDirection: 'Sustained reverb tail with crisp logo audio impact',
-        transition: 'whoosh',
-        thumbnailUrl: this.createSvgDataUrl('SCENE 04: BRAND FINALE', '11.0s - 15.0s • CALL TO ACTION', ['#030712', '#111827'], '#f59e0b', 'Scene 4'),
-        status: 'ready'
-      }
-    ];
-  }
-
-  // Script Generator
-  public generateScript(brief: CreativeBrief, tone: string): ScriptScene[] {
-    const scenes = this.generateStoryboard(brief);
-    return scenes.map((sc, i) => {
-      const words = sc.voiceover.split(' ').length;
-      return {
-        id: `scr_${i}`,
-        sceneIndex: i + 1,
-        phase: sc.phase,
-        voiceover: sc.voiceover,
-        onScreenText: sc.onScreenText,
-        visualSummary: sc.visualDescription,
-        wordCount: words,
-        estimatedDurationSec: Number((words / 2.5).toFixed(1))
-      };
-    });
+  public async generateStoryboard(brief: CreativeBrief): Promise<StoryboardSceneV2[]> {
+    const scenes: Omit<StoryboardSceneV2, 'id' | 'thumbnailUrl' | 'status'>[] = await (
+      await requestAi('storyboard', brief)
+    ).json();
+    return scenes.map((scene) => ({ ...scene, id: `sc_${generateId()}`, thumbnailUrl: '', status: 'ready' }));
   }
 
   // Creative Review & Quality Inspector Report

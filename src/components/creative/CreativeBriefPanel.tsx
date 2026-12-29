@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Sparkles, FileText, ArrowRight, Wand2, CheckCircle, RefreshCw } from 'lucide-react';
 import { ProjectState, EditorState, EditorAction, CreativeBrief } from '../../types';
-import { GenerativeMediaProvider } from '../../services/generativeMediaProvider';
+import { AI_CREDITS, GenerativeMediaProvider } from '../../services/generativeMediaProvider';
 
 interface CreativeBriefPanelProps {
   project: ProjectState;
@@ -37,22 +37,34 @@ export const CreativeBriefPanel: React.FC<CreativeBriefPanelProps> = ({
   );
   const [isGenerating, setIsGenerating] = useState(false);
 
+  const [isPlanning, setIsPlanning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
   const handleGenerateBrief = async () => {
     setIsGenerating(true);
-    // Simulate high-fidelity AI generation delay
-    setTimeout(() => {
-      const provider = GenerativeMediaProvider.getInstance();
-      const generated = provider.generateCreativeBrief(promptInput, project.brandKit);
+    setError(null);
+    try {
+      const generated = await GenerativeMediaProvider.getInstance().generateCreativeBrief(promptInput, project.brandKit);
       dispatch({ type: 'UPDATE_CREATIVE_BRIEF', payload: generated });
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
       setIsGenerating(false);
-    }, 600);
+    }
   };
 
-  const handleApplyToStoryboard = () => {
-    const provider = GenerativeMediaProvider.getInstance();
-    const newScenes = provider.generateStoryboard(brief);
-    dispatch({ type: 'SET_STORYBOARD_SCENES', payload: newScenes });
-    dispatch({ type: 'SET_CREATE_SUB_TAB', payload: 'storyboard' });
+  const handleApplyToStoryboard = async () => {
+    setIsPlanning(true);
+    setError(null);
+    try {
+      const newScenes = await GenerativeMediaProvider.getInstance().generateStoryboard(brief);
+      dispatch({ type: 'SET_STORYBOARD_SCENES', payload: newScenes });
+      dispatch({ type: 'SET_CREATE_SUB_TAB', payload: 'storyboard' });
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setIsPlanning(false);
+    }
   };
 
   const samplePrompts = [
@@ -88,7 +100,7 @@ export const CreativeBriefPanel: React.FC<CreativeBriefPanelProps> = ({
             className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold px-4 py-2 rounded-lg transition flex items-center gap-1.5 shrink-0 shadow-md shadow-blue-600/30"
           >
             {isGenerating ? <RefreshCw size={14} className="animate-spin" /> : <Wand2 size={14} />}
-            <span>{isGenerating ? 'Synthesizing...' : 'Generate Brief'}</span>
+            <span>{isGenerating ? 'Synthesizing...' : `Generate Brief (${AI_CREDITS.brief} Cr)`}</span>
           </button>
         </div>
 
@@ -106,6 +118,12 @@ export const CreativeBriefPanel: React.FC<CreativeBriefPanelProps> = ({
         </div>
       </div>
 
+      {error && (
+        <p role="alert" className="text-[11px] text-rose-300 bg-rose-950/60 border border-rose-900 rounded-lg p-2">
+          {error}
+        </p>
+      )}
+
       {/* Brief Breakdown Grid */}
       <div className="bg-neutral-900/60 border border-neutral-800/90 rounded-xl p-4 space-y-4">
         <div className="flex items-center justify-between border-b border-neutral-800 pb-2.5">
@@ -115,6 +133,7 @@ export const CreativeBriefPanel: React.FC<CreativeBriefPanelProps> = ({
           </div>
           <button
             onClick={handleApplyToStoryboard}
+            disabled={isPlanning}
             className="text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1 rounded-lg transition flex items-center gap-1.5 shadow"
           >
             <span>Auto-Generate Storyboard</span>
@@ -247,10 +266,11 @@ export const CreativeBriefPanel: React.FC<CreativeBriefPanelProps> = ({
         <div className="pt-2 flex justify-end">
           <button
             onClick={handleApplyToStoryboard}
-            className="w-full sm:w-auto bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs py-2.5 px-5 rounded-lg shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 transition"
+            disabled={isPlanning}
+            className="w-full sm:w-auto bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs py-2.5 px-5 rounded-lg shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 transition disabled:opacity-50"
           >
             <Sparkles size={15} />
-            <span>Generate Storyboard from Brief & Build Timeline</span>
+            <span>{isPlanning ? 'Writing storyboard...' : `Generate Storyboard from Brief (${AI_CREDITS.storyboard} Cr)`}</span>
             <ArrowRight size={14} />
           </button>
         </div>

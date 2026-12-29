@@ -2,6 +2,7 @@ import React, { useRef, useEffect, useState } from 'react';
 import { Maximize2, Minimize2, ZoomIn, ZoomOut, Compass, Smartphone, Tv } from 'lucide-react';
 import { ProjectState, EditorState, EditorAction, Layer } from '../types';
 import { getInterpolatedValue } from '../utils/animation';
+import { MediaView } from './MediaView';
 
 interface CanvasAreaProps {
   project: ProjectState;
@@ -155,6 +156,11 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({
         {/* Layers Rendering */}
         {project.layers.map((layer, index) => {
           if (layer.visible === false) return null;
+          if (layer.type === 'audio') {
+            return layer.mediaUrl ? (
+              <MediaView key={layer.id} layer={layer} time={editor.currentTime} isPlaying={editor.isPlaying} />
+            ) : null;
+          }
 
           const isSelected = editor.selectedLayerIds.includes(layer.id);
           const isDragging = dragState && dragState.id === layer.id;
@@ -258,7 +264,8 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({
                 style={{
                   width: `${(layer.baseProps.width || 400) * scale}px`,
                   height: `${(layer.baseProps.height || 400) * scale}px`,
-                  backgroundColor: layer.baseProps.fill || '#3b82f6',
+                  backgroundColor: layer.mediaUrl ? 'transparent' : layer.baseProps.fill || '#3b82f6',
+                  overflow: 'hidden',
                   border: layer.baseProps.stroke
                     ? `${(layer.baseProps.strokeWidth || 1) * scale}px solid ${layer.baseProps.stroke}`
                     : 'none',
@@ -268,7 +275,11 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({
                       ? `0 0 ${glow * scale}px ${layer.baseProps.fill || '#3b82f6'}`
                       : 'none'
                 }}
-              />
+              >
+                {layer.mediaUrl && (
+                  <MediaView layer={layer} time={editor.currentTime} isPlaying={editor.isPlaying} />
+                )}
+              </div>
             );
           }
 

@@ -52,12 +52,6 @@ export function editorReducer(
     case 'SET_PREVIEW_QUALITY':
       return { ...present, editor: { ...editor, previewQuality: action.payload } };
 
-    case 'DEDUCT_CREDITS':
-      return {
-        ...present,
-        editor: { ...editor, renderCredits: Math.max(0, editor.renderCredits - action.payload) }
-      };
-
     case 'UPDATE_BEAT_SYNC':
       return {
         ...present,
@@ -458,6 +452,11 @@ export function editorReducer(
         if (isEffect) {
           updated.effects = { ...updated.effects, [prop]: value };
           return updated;
+        }
+
+        // Text and name live on the layer itself and cannot be keyframed
+        if (prop === 'text' || prop === 'name') {
+          return { ...layer, [prop]: value };
         }
 
         updated.baseProps = { ...updated.baseProps, [prop]: value };
