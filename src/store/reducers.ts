@@ -460,6 +460,11 @@ export function editorReducer(
           return updated;
         }
 
+        // Text and name live on the layer itself and cannot be keyframed
+        if (prop === 'text' || prop === 'name') {
+          return { ...layer, [prop]: value };
+        }
+
         updated.baseProps = { ...updated.baseProps, [prop]: value };
 
         // Handle auto-keyframing if enabled
