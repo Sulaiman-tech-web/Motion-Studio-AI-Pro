@@ -17,7 +17,8 @@ import {
   Download
 } from 'lucide-react';
 import { ProjectState, EditorState, EditorAction, GeneratedAsset } from '../../types';
-import { GenerativeMediaProvider } from '../../services/generativeMediaProvider';
+import { useAccount } from '../../services/account';
+import { AI_CREDITS, GenerativeMediaProvider } from '../../services/generativeMediaProvider';
 import { generateId } from '../../utils/animation';
 import { createAssetLayer } from '../../utils/importMedia';
 import { MediaAudio, MediaImage } from '../MediaView';
@@ -33,6 +34,7 @@ export const GenerativeMediaStorePanel: React.FC<GenerativeMediaStorePanelProps>
   editor,
   dispatch
 }) => {
+  const { credits } = useAccount();
   const [toolMode, setToolMode] = useState<
     'text_image' | 'text_video' | 'broll' | 'product_cutout' | 'relight'
   >('text_image');
@@ -52,17 +54,9 @@ export const GenerativeMediaStorePanel: React.FC<GenerativeMediaStorePanelProps>
   const isSimulated = toolMode === 'text_video' || toolMode === 'broll' || toolMode === 'product_cutout';
 
   const provider = GenerativeMediaProvider.getInstance();
-  const estimatedCost = provider.estimateCredits(
-    toolMode === 'text_video' ? 'video' : toolMode === 'broll' ? 'broll' : toolMode === 'product_cutout' ? 'cutout' : 'image',
-    quality
-  );
+  const estimatedCost = isSimulated ? 0 : AI_CREDITS.image[quality];
 
   const handleGenerate = async () => {
-    if (editor.renderCredits < estimatedCost) {
-      alert('Insufficient Render Credits. Please add credits.');
-      return;
-    }
-
     setIsGenerating(true);
     setError(null);
     const activeSeed = seedLocked ? seed : Math.floor(Math.random() * 9999999);
@@ -107,7 +101,6 @@ export const GenerativeMediaStorePanel: React.FC<GenerativeMediaStorePanelProps>
         });
       }
 
-      dispatch({ type: 'DEDUCT_CREDITS', payload: estimatedCost });
       dispatch({ type: 'ADD_GENERATED_ASSET', payload: result });
       dispatch({
         type: 'UPDATE_GENERATION_JOB',
@@ -153,7 +146,7 @@ export const GenerativeMediaStorePanel: React.FC<GenerativeMediaStorePanelProps>
           <div className="flex items-center gap-2 bg-neutral-950 border border-neutral-800 px-3 py-1.5 rounded-lg text-xs">
             <Coins size={14} className="text-amber-400" />
             <span className="text-neutral-400">Available Credits:</span>
-            <span className="font-mono font-bold text-amber-300">{editor.renderCredits}</span>
+            <span className="font-mono font-bold text-amber-300">{credits ?? '-'}</span>
           </div>
         </div>
 

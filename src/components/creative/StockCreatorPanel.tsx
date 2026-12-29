@@ -32,7 +32,6 @@ export const StockCreatorPanel: React.FC<StockCreatorPanelProps> = ({
 
   const handleGenerateStock = () => {
     setIsGenerating(true);
-    dispatch({ type: 'DEDUCT_CREDITS', payload: 20 });
 
     setTimeout(() => {
       // Create seamless loop layer in canvas
@@ -153,7 +152,7 @@ export const StockCreatorPanel: React.FC<StockCreatorPanelProps> = ({
             className="bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold text-xs px-5 py-2 rounded-lg transition flex items-center gap-2 shadow-lg shadow-cyan-900/30"
           >
             {isGenerating ? <RotateCcw size={14} className="animate-spin" /> : <Sparkles size={14} />}
-            <span>{isGenerating ? 'Synthesizing Loop...' : `Generate ${loopDuration}s Stock Loop (20 Cr)`}</span>
+            <span>{isGenerating ? 'Synthesizing Loop...' : `Generate ${loopDuration}s Stock Loop`}</span>
           </button>
         </div>
       </div>

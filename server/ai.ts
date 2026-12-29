@@ -55,6 +55,47 @@ const UPSTREAM_ERRORS: Record<number, [number, string]> = {
   429: [429, 'The AI service is busy. Try again in a minute.']
 };
 
+// Credits live in Postgres. The functions run as the signed-in user, so this server needs no admin key.
+const callDatabase = async (fn: string, args: object, authorization: string) => {
+  const { VITE_SUPABASE_URL: url, VITE_SUPABASE_PUBLISHABLE_KEY: key } = process.env;
+  if (!url || !key) throw new ApiError(503, 'Accounts are not set up. Set the VITE_SUPABASE_ variables on the server.');
+  const res = await fetch(`${url}/rest/v1/rpc/${fn}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: key, Authorization: authorization },
+    body: JSON.stringify(args),
+    signal: AbortSignal.timeout(10_000)
+  });
+  const result = await res.json().catch(() => null);
+  if (res.ok) return result;
+  if (res.status === 401 || res.status === 403) throw new ApiError(401, 'Sign in again to use AI tools.');
+  if (result?.message === 'insufficient_credits') throw new ApiError(402, 'You do not have enough credits.');
+  console.error('Database error', fn, res.status, result);
+  throw new ApiError(502, 'Your credits could not be checked. Try again.');
+};
+
+interface Generation<T> {
+  kind: string; // price in the ai_prices table
+  run: () => Promise<T>;
+}
+
+// Charges first, so parallel requests cannot overspend, and returns the credits when the AI fails
+const runCharged = async <T,>({ kind, run }: Generation<T>, authorization: string): Promise<T> => {
+  const id = await callDatabase('start_generation', { p_kind: kind }, authorization);
+  let result: T;
+  try {
+    result = await run();
+  } catch (err) {
+    // If this fails too, the database returns the credits itself after 10 minutes
+    await callDatabase('finish_generation', { p_id: id, p_success: false }, authorization).catch((refundErr) =>
+      console.error('Refund failed', id, refundErr)
+    );
+    throw err;
+  }
+  const isPaid = await callDatabase('finish_generation', { p_id: id, p_success: true }, authorization);
+  if (!isPaid) throw new ApiError(409, 'This request was already cancelled. Try again.');
+  return result;
+};
+
 const callUpstream = async (path: string, body: object): Promise<globalThis.Response> => {
   const key = process.env.POLLINATIONS_API_KEY;
   if (!key) throw new ApiError(503, 'AI is not set up. Set POLLINATIONS_API_KEY on the server.');
@@ -100,21 +141,24 @@ const generateJson = async (system: string, user: string, schema: object) => {
 
 const LANGUAGE_RULE = 'Write every text value in the language of the user input.';
 
-const generateBrief = async (body: any) => {
+const generateBrief = (body: any) => {
   const prompt = text(body.prompt, 'prompt', 2000);
   const brandTone = optionalText(body.brandTone, 'brandTone', 500);
-  const brief = await generateJson(
-    `You are a creative director who writes briefs for short video ads. ${LANGUAGE_RULE} ` +
-      'Keep each value under 25 words. Never invent prices, statistics, awards or contact details.',
-    brandTone ? `${prompt}\n\nBrand tone: ${brandTone}` : prompt,
-    objectSchema({
-      ...stringProps(BRIEF_TEXT),
-      platform: { type: 'string', enum: PLATFORMS },
-      aspectRatio: { type: 'string', enum: Object.keys(IMAGE_SIZES) },
-      duration: { type: 'number', description: 'Length in seconds, 5 to 60. Use 15 if not stated.' }
-    })
-  );
-  return { ...brief, duration: Math.min(60, Math.max(5, Math.round(brief.duration))) };
+  const run = async () => {
+    const brief = await generateJson(
+      `You are a creative director who writes briefs for short video ads. ${LANGUAGE_RULE} ` +
+        'Keep each value under 25 words. Never invent prices, statistics, awards or contact details.',
+      brandTone ? `${prompt}\n\nBrand tone: ${brandTone}` : prompt,
+      objectSchema({
+        ...stringProps(BRIEF_TEXT),
+        platform: { type: 'string', enum: PLATFORMS },
+        aspectRatio: { type: 'string', enum: Object.keys(IMAGE_SIZES) },
+        duration: { type: 'number', description: 'Length in seconds, 5 to 60. Use 15 if not stated.' }
+      })
+    );
+    return { ...brief, duration: Math.min(60, Math.max(5, Math.round(brief.duration))) };
+  };
+  return { kind: 'brief', run };
 };
 
 // The model only suggests scene lengths: scale them so the scenes fill the brief exactly, without gaps
@@ -129,62 +173,67 @@ export const layOutScenes = <T extends { seconds: number }>(scenes: T[], duratio
   });
 };
 
-const generateStoryboard = async (body: any) => {
+const generateStoryboard = (body: any) => {
   const { duration } = body;
   if (typeof duration !== 'number' || !(duration >= 3 && duration <= 180)) {
     throw new ApiError(400, 'The brief duration must be between 3 and 180 seconds.');
   }
   const brief = Object.fromEntries(BRIEF_TEXT.map((f) => [f, optionalText(body[f], f, 1000)]));
-  const { scenes } = await generateJson(
-    `You are a storyboard artist for short video ads. ${LANGUAGE_RULE} ` +
-      'Plan 3 to 8 scenes that start with a Hook and end with a CTA. ' +
-      'onScreenText has at most 5 words. voiceover must be speakable within its scene (2.5 words per second). ' +
-      'visualDescription describes one still image, in English, without any text in it.',
-    JSON.stringify({ ...brief, durationSeconds: duration }),
-    objectSchema({
-      scenes: {
-        type: 'array',
-        items: objectSchema({
-          ...stringProps(SCENE_TEXT),
-          phase: { type: 'string', enum: PHASES },
-          transition: { type: 'string', enum: TRANSITIONS },
-          seconds: { type: 'number' }
-        })
-      }
-    })
-  );
-  if (!Array.isArray(scenes) || scenes.length === 0) throw new ApiError(502, 'The AI service returned no scenes. Try again.');
-  return layOutScenes(scenes, duration);
+  const run = async () => {
+    const { scenes } = await generateJson(
+      `You are a storyboard artist for short video ads. ${LANGUAGE_RULE} ` +
+        'Plan 3 to 8 scenes that start with a Hook and end with a CTA. ' +
+        'onScreenText has at most 5 words. voiceover must be speakable within its scene (2.5 words per second). ' +
+        'visualDescription describes one still image, in English, without any text in it.',
+      JSON.stringify({ ...brief, durationSeconds: duration }),
+      objectSchema({
+        scenes: {
+          type: 'array',
+          items: objectSchema({
+            ...stringProps(SCENE_TEXT),
+            phase: { type: 'string', enum: PHASES },
+            transition: { type: 'string', enum: TRANSITIONS },
+            seconds: { type: 'number' }
+          })
+        }
+      })
+    );
+    if (!Array.isArray(scenes) || scenes.length === 0) throw new ApiError(502, 'The AI service returned no scenes. Try again.');
+    return layOutScenes(scenes, duration);
+  };
+  return { kind: 'storyboard', run };
 };
 
-const generateImage = async (body: any) => {
+const generateImage = (body: any) => {
   const prompt = text(body.prompt, 'prompt', 2000);
   const avoid = optionalText(body.negativePrompt, 'negativePrompt', 500);
   if (!Number.isInteger(body.seed) || body.seed < 0 || body.seed > 2147483647) throw new ApiError(400, '"seed" is not valid.');
-  const res = await callUpstream('/images/generations', {
+  const request = {
     model: oneOf(IMAGE_MODELS, body.quality, 'quality'),
     size: oneOf(IMAGE_SIZES, body.aspectRatio, 'aspectRatio'),
     prompt: avoid ? `${prompt}. Avoid: ${avoid}` : prompt,
     seed: body.seed
-  });
-  const image = (await res.json())?.data?.[0];
-  if (!image?.b64_json) throw new ApiError(502, 'The AI service returned no image. Try again.');
-  return { type: image.media_type || 'image/jpeg', data: Buffer.from(image.b64_json, 'base64') };
+  };
+  const run = async () => {
+    const image = (await (await callUpstream('/images/generations', request)).json())?.data?.[0];
+    if (!image?.b64_json) throw new ApiError(502, 'The AI service returned no image. Try again.');
+    return { type: image.media_type || 'image/jpeg', data: Buffer.from(image.b64_json, 'base64') };
+  };
+  return { kind: `image_${body.quality}`, run };
 };
 
-const generateVoice = async (body: any) => {
+const generateVoice = (body: any) => {
   const voice = text(body.voice, 'voice', 40);
   if (!/^[a-z]{2}-[A-Z]{2}-[A-Za-z]+$/.test(voice)) throw new ApiError(400, '"voice" is not valid.');
-  const res = await callUpstream('/audio/speech', {
-    model: VOICE_MODEL,
-    voice,
-    input: text(body.script, 'script', 2000),
-    response_format: 'mp3'
-  });
-  return { type: 'audio/mpeg', data: Buffer.from(await res.arrayBuffer()) };
+  const request = { model: VOICE_MODEL, voice, input: text(body.script, 'script', 2000), response_format: 'mp3' };
+  const run = async () => {
+    const res = await callUpstream('/audio/speech', request);
+    return { type: 'audio/mpeg', data: Buffer.from(await res.arrayBuffer()) };
+  };
+  return { kind: 'voice', run };
 };
 
-// Every call costs real money and there is no login yet, so both a single visitor and the whole day are capped.
+// Every call costs real money, so on top of the credits both a single visitor and the whole day are capped.
 // shortcut: counters live in this process, move them to a shared store when running more than one instance
 const createLimiter = () => {
   const perMinute = Number(process.env.AI_LIMIT_PER_MINUTE) || 10;
@@ -218,19 +267,23 @@ export const createAiRouter = (): Router => {
   // JSON only: other sites cannot send it from a browser without a CORS preflight, which is never allowed
   router.use(createLimiter(), express.json({ limit: '32kb' }));
 
-  const jsonRoute = (path: string, run: (body: any) => Promise<object>) =>
-    router.post(path, (req, res, next) => {
-      run(req.body ?? {}).then((data) => res.json(data), next);
+  const route = <T,>(path: string, prepare: (body: any) => Generation<T>, send: (res: Response, result: T) => void) =>
+    router.post(path, async (req, res, next) => {
+      try {
+        const { authorization } = req.headers;
+        if (!authorization) throw new ApiError(401, 'Sign in to use AI tools.');
+        send(res, await runCharged(prepare(req.body ?? {}), authorization));
+      } catch (err) {
+        next(err);
+      }
     });
-  const fileRoute = (path: string, run: (body: any) => Promise<{ type: string; data: Buffer }>) =>
-    router.post(path, (req, res, next) => {
-      run(req.body ?? {}).then(({ type, data }) => res.type(type).send(data), next);
-    });
+  const sendJson = (res: Response, result: object) => res.json(result);
+  const sendFile = (res: Response, { type, data }: { type: string; data: Buffer }) => res.type(type).send(data);
 
-  jsonRoute('/brief', generateBrief);
-  jsonRoute('/storyboard', generateStoryboard);
-  fileRoute('/image', generateImage);
-  fileRoute('/voice', generateVoice);
+  route('/brief', generateBrief, sendJson);
+  route('/storyboard', generateStoryboard, sendJson);
+  route('/image', generateImage, sendFile);
+  route('/voice', generateVoice, sendFile);
 
   router.use((_req, _res, next) => next(new ApiError(404, 'Unknown AI endpoint.')));
   router.use((err: any, _req: Request, res: Response, _next: NextFunction) => {

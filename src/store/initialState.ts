@@ -246,7 +246,6 @@ export const initialEditorState: EditorState = {
   showExportDialog: false,
   exportProgress: 0,
   autoKeyframe: true,
-  renderCredits: 2850,
   previewQuality: 'half',
   highFpsMode: true,
   currentWorkers: [],

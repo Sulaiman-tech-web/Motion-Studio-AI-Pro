@@ -102,7 +102,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, editor, dispa
   const estimate = calculateRenderEstimate(project, config);
   const qcPercent = (idx: number) =>
     Math.round((idx / ((lastExportItem?.validation?.previewThumbnails.length ?? 2) - 1)) * 100);
-  const preflight = runPreflightCheck(project, config, editor.renderCredits);
+  const preflight = runPreflightCheck(project, config);
 
   const handleApplyQuickPreset = (presetConfig: Partial<ExportConfig>) => {
     setConfig((prev) => ({
@@ -141,7 +141,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, editor, dispa
       setLastExportItem(item);
       setHistoryItems((prev) => [item, ...prev]);
       setIsRendering(false);
-      dispatch({ type: 'DEDUCT_CREDITS', payload: estimate.computeUnits });
     } catch (err: any) {
       console.error(err);
       setErrorMsg(err.message || 'Export error encountered.');
@@ -201,12 +200,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, editor, dispa
           </div>
 
           <div className="flex items-center gap-3">
-            {/* Compute Units Pill */}
-            <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-900 border border-neutral-800 text-[11px] font-mono text-neutral-400">
-              <Cpu size={12} className="text-blue-400" />
-              <span>{editor.renderCredits} Credits</span>
-            </div>
-
             <button
               onClick={() => dispatch({ type: 'TOGGLE_EXPORT', payload: false })}
               className="text-neutral-500 hover:text-white p-1 rounded-md transition"

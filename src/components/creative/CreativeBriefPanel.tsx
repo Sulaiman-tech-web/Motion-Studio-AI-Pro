@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Sparkles, FileText, ArrowRight, Wand2, CheckCircle, RefreshCw } from 'lucide-react';
 import { ProjectState, EditorState, EditorAction, CreativeBrief } from '../../types';
-import { GenerativeMediaProvider } from '../../services/generativeMediaProvider';
+import { AI_CREDITS, GenerativeMediaProvider } from '../../services/generativeMediaProvider';
 
 interface CreativeBriefPanelProps {
   project: ProjectState;
@@ -100,7 +100,7 @@ export const CreativeBriefPanel: React.FC<CreativeBriefPanelProps> = ({
             className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold px-4 py-2 rounded-lg transition flex items-center gap-1.5 shrink-0 shadow-md shadow-blue-600/30"
           >
             {isGenerating ? <RefreshCw size={14} className="animate-spin" /> : <Wand2 size={14} />}
-            <span>{isGenerating ? 'Synthesizing...' : 'Generate Brief'}</span>
+            <span>{isGenerating ? 'Synthesizing...' : `Generate Brief (${AI_CREDITS.brief} Cr)`}</span>
           </button>
         </div>
 
@@ -270,7 +270,7 @@ export const CreativeBriefPanel: React.FC<CreativeBriefPanelProps> = ({
             className="w-full sm:w-auto bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs py-2.5 px-5 rounded-lg shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 transition disabled:opacity-50"
           >
             <Sparkles size={15} />
-            <span>{isPlanning ? 'Writing storyboard...' : 'Generate Storyboard from Brief'}</span>
+            <span>{isPlanning ? 'Writing storyboard...' : `Generate Storyboard from Brief (${AI_CREDITS.storyboard} Cr)`}</span>
             <ArrowRight size={14} />
           </button>
         </div>

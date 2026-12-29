@@ -333,7 +333,6 @@ export interface EditorState {
   exportProgress: number;
   autoKeyframe: boolean;
   highFpsMode: boolean;
-  renderCredits: number;
   exportHistory: ExportHistoryItem[];
   currentWorkers: RenderWorkerProgress[];
   generationJobs: GenerationJob[];
@@ -400,7 +399,6 @@ export type EditorAction =
     }
   | { type: 'ADD_EXPORT_HISTORY'; payload: ExportHistoryItem }
   | { type: 'SET_RENDER_WORKERS'; payload: RenderWorkerProgress[] }
-  | { type: 'DEDUCT_CREDITS'; payload: number }
   | { type: 'TOGGLE_BEAT_SYNC'; payload?: { enabled?: boolean; bpm?: number } }
   | {
       type: 'UPDATE_BEAT_SYNC';

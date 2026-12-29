@@ -8,6 +8,15 @@ import {
 } from '../types';
 import { generateId } from '../utils/animation';
 import { importMediaFile } from '../utils/importMedia';
+import { getAccessToken, refreshCredits } from './account';
+
+// Shown before generating. The server charges the prices in the ai_prices table: keep both the same.
+export const AI_CREDITS = {
+  brief: 2,
+  storyboard: 3,
+  voice: 10,
+  image: { fast: 11, balanced: 15, quality: 23, max: 33 }
+};
 
 export interface GenerateImageParams {
   prompt: string;
@@ -48,16 +57,18 @@ export interface GenerateSFXParams {
 }
 
 const requestAi = async (path: string, body: object): Promise<Response> => {
+  const token = await getAccessToken();
   let res: Response;
   try {
     res = await fetch(`/api/ai/${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(body)
     });
   } catch {
     throw new Error('The server could not be reached. Check your connection.');
   }
+  void refreshCredits();
   // A static host answers unknown paths with its own HTML page
   if (res.headers.get('content-type')?.startsWith('text/html')) {
     throw new Error('The AI server is not running. Start the app with "npm run dev" or "npm start".');
@@ -77,31 +88,6 @@ export class GenerativeMediaProvider {
       GenerativeMediaProvider.instance = new GenerativeMediaProvider();
     }
     return GenerativeMediaProvider.instance;
-  }
-
-  // Credit calculation table based on task and quality
-  public estimateCredits(task: string, quality: 'fast' | 'balanced' | 'quality' | 'max' = 'balanced'): number {
-    const multiplier = quality === 'fast' ? 0.7 : quality === 'balanced' ? 1.0 : quality === 'quality' ? 1.5 : 2.2;
-    switch (task) {
-      case 'image':
-        return Math.round(15 * multiplier);
-      case 'video':
-        return Math.round(60 * multiplier);
-      case 'voice':
-        return Math.round(10 * multiplier);
-      case 'music':
-        return Math.round(25 * multiplier);
-      case 'sfx':
-        return Math.round(5 * multiplier);
-      case 'broll':
-        return Math.round(30 * multiplier);
-      case 'cutout':
-        return 8;
-      case 'upscale':
-        return 40;
-      default:
-        return 10;
-    }
   }
 
   // Generate SVG Graphic Data URL for simulated high-detail generated assets

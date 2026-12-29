@@ -338,8 +338,7 @@ export interface PreflightReport {
 
 export const runPreflightCheck = (
   project: ProjectState,
-  config: ExportConfig,
-  creditsAvailable: number
+  config: ExportConfig
 ): PreflightReport => {
   const estimate = calculateRenderEstimate(project, config);
   const checks: PreflightReport['checks'] = [];
@@ -401,21 +400,6 @@ export const runPreflightCheck = (
       name: 'Codec & Container',
       status: 'pass',
       detail: `${config.format.toUpperCase()} with ${config.codec.toUpperCase()} verified compatible`
-    });
-  }
-
-  // Check 5: Render Credits
-  if (creditsAvailable >= estimate.computeUnits) {
-    checks.push({
-      name: 'Render Allocation',
-      status: 'pass',
-      detail: `${estimate.computeUnits} Compute Units allocated (${creditsAvailable} available)`
-    });
-  } else {
-    checks.push({
-      name: 'Render Allocation',
-      status: 'warning',
-      detail: `Requires ${estimate.computeUnits} Compute Units (${creditsAvailable} remaining)`
     });
   }
 

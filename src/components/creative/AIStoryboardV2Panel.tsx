@@ -16,7 +16,7 @@ import {
   Camera
 } from 'lucide-react';
 import { ProjectState, EditorState, EditorAction, StoryboardSceneV2 } from '../../types';
-import { GenerativeMediaProvider } from '../../services/generativeMediaProvider';
+import { AI_CREDITS, GenerativeMediaProvider } from '../../services/generativeMediaProvider';
 import { MediaImage } from '../MediaView';
 import { generateId } from '../../utils/animation';
 
@@ -286,7 +286,7 @@ export const AIStoryboardV2Panel: React.FC<AIStoryboardV2PanelProps> = ({
                         className="text-xs font-semibold bg-blue-600/20 text-blue-400 hover:bg-blue-600/30 border border-blue-500/30 px-3 py-1 rounded-lg transition flex items-center gap-1.5"
                       >
                         <Sparkles size={12} />
-                        <span>Regenerate Media (15 Cr)</span>
+                        <span>Regenerate Media ({AI_CREDITS.image.balanced} Cr)</span>
                       </button>
                     </div>
                   </div>

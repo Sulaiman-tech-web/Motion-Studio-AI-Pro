@@ -13,10 +13,8 @@ const openDb = () =>
     req.onerror = () => reject(req.error);
   });
 
-// shortcut: files are never deleted, since undo or an exported project may still use them; add a media manager when storage use matters
-export const saveMediaFile = async (file: Blob): Promise<string> => {
+const putFile = async (id: string, file: Blob) => {
   const db = await openDb();
-  const id = generateId() + generateId();
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite');
@@ -27,22 +25,40 @@ export const saveMediaFile = async (file: Blob): Promise<string> => {
   } finally {
     db.close();
   }
+};
+
+// shortcut: files are never deleted, since undo or an exported project may still use them; add a media manager when storage use matters
+export const saveMediaFile = async (file: Blob): Promise<string> => {
+  const id = generateId() + generateId();
+  await putFile(id, file);
   return PREFIX + id;
+};
+
+let loadRemoteMedia: ((id: string) => Promise<Blob>) | null = null;
+export const setRemoteMediaLoader = (loader: (id: string) => Promise<Blob>) => {
+  loadRemoteMedia = loader;
 };
 
 export const loadMediaBlob = async (ref: string): Promise<Blob> => {
   if (!ref.startsWith(PREFIX)) return (await fetch(ref)).blob();
+  const id = ref.slice(PREFIX.length);
   const db = await openDb();
+  let stored: Blob | undefined;
   try {
-    return await new Promise<Blob>((resolve, reject) => {
-      const req = db.transaction(STORE).objectStore(STORE).get(ref.slice(PREFIX.length));
-      req.onsuccess = () =>
-        req.result ? resolve(req.result) : reject(new Error('Media file is not stored in this browser.'));
+    stored = await new Promise((resolve, reject) => {
+      const req = db.transaction(STORE).objectStore(STORE).get(id);
+      req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
   } finally {
     db.close();
   }
+  if (stored) return stored;
+  if (!loadRemoteMedia) throw new Error('Media file is not stored in this browser.');
+  const remote = await loadRemoteMedia(id);
+  // Keep a local copy; without one (storage full) the file is just downloaded again next time
+  await putFile(id, remote).catch((err) => console.warn('Media could not be cached:', err));
+  return remote;
 };
 
 const urls = new Map<string, Promise<string>>();

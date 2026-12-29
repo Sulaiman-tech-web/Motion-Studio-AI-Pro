@@ -26,6 +26,8 @@ import {
 import { ProjectState, EditorState, EditorAction, Layer, WorkspaceMode } from '../types';
 import { generateId } from '../utils/animation';
 import { createMediaLayer } from '../utils/importMedia';
+import { useAccount } from '../services/account';
+import { AccountMenu } from './AccountMenu';
 
 interface TopBarProps {
   project: ProjectState;
@@ -44,6 +46,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   canRedo,
   dispatch
 }) => {
+  const { credits } = useAccount();
   const [isEditingName, setIsEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(project.name);
   const [showAddMenu, setShowAddMenu] = useState(false);
@@ -228,7 +231,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               className="text-xs md:text-sm text-neutral-300 font-medium hover:text-white transition flex items-center gap-1.5 px-2 py-1 rounded hover:bg-neutral-900"
               title="Click to rename project"
             >
-              <span className="truncate max-w-[80px] sm:max-w-[110px] md:max-w-[150px]">{project.name}</span>
+              <span className="truncate max-w-[48px] min-[390px]:max-w-[80px] sm:max-w-[110px] md:max-w-[150px]">{project.name}</span>
               <ChevronDown size={13} className="text-neutral-500" />
             </button>
           )}
@@ -294,14 +297,16 @@ export const TopBar: React.FC<TopBarProps> = ({
       {/* Center / Action Toolbar */}
       <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
         {/* Credits Balance Pill */}
-        <div
-          className="hidden lg:flex items-center gap-1.5 bg-neutral-900 border border-neutral-800 px-2.5 py-1 rounded-md text-xs"
-          title="Available AI Render Credits"
-        >
-          <Coins size={13} className="text-amber-400" />
-          <span className="font-mono font-bold text-amber-300">{editor.renderCredits ?? 1000}</span>
-          <span className="text-[10px] text-neutral-500 uppercase">Cr</span>
-        </div>
+        {credits !== null && (
+          <div
+            className="hidden lg:flex items-center gap-1.5 bg-neutral-900 border border-neutral-800 px-2.5 py-1 rounded-md text-xs"
+            title="Available AI Credits"
+          >
+            <Coins size={13} className="text-amber-400" />
+            <span className="font-mono font-bold text-amber-300">{credits}</span>
+            <span className="text-[10px] text-neutral-500 uppercase">Cr</span>
+          </div>
+        )}
 
         {/* Add Layer Menu */}
         <div className="relative">
@@ -423,6 +428,8 @@ export const TopBar: React.FC<TopBarProps> = ({
           {editor.isPlaying ? <Pause size={14} /> : <MonitorPlay size={14} />}
           <span className="hidden lg:inline">{editor.isPlaying ? 'Pause' : 'Preview'}</span>
         </button>
+
+        <AccountMenu project={project} dispatch={dispatch} />
 
         {/* Export Button */}
         <button

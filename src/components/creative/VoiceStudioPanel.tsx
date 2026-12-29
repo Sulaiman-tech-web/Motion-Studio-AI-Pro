@@ -8,7 +8,7 @@ import {
   Coins
 } from 'lucide-react';
 import { ProjectState, EditorState, EditorAction, GeneratedAsset } from '../../types';
-import { GenerativeMediaProvider } from '../../services/generativeMediaProvider';
+import { AI_CREDITS, GenerativeMediaProvider } from '../../services/generativeMediaProvider';
 import { createAssetLayer } from '../../utils/importMedia';
 import { MediaAudio } from '../MediaView';
 
@@ -60,7 +60,6 @@ export const VoiceStudioPanel: React.FC<VoiceStudioPanelProps> = ({
     setError(null);
     try {
       const asset = await provider.generateVoice({ script: applyPronunciation(script, pronunciationDict), voice });
-      dispatch({ type: 'DEDUCT_CREDITS', payload: 10 });
       dispatch({ type: 'ADD_GENERATED_ASSET', payload: asset });
       setVoiceAsset(asset);
     } catch (err: any) {
@@ -109,7 +108,7 @@ export const VoiceStudioPanel: React.FC<VoiceStudioPanelProps> = ({
 
         <div className="flex items-center gap-2 bg-neutral-950 border border-neutral-800 px-3 py-1.5 rounded-lg text-xs">
           <Coins size={14} className="text-amber-400" />
-          <span className="text-neutral-400">10 Credits / Generation</span>
+          <span className="text-neutral-400">{AI_CREDITS.voice} Credits / Generation</span>
         </div>
       </div>
 
@@ -174,7 +173,7 @@ export const VoiceStudioPanel: React.FC<VoiceStudioPanelProps> = ({
                 className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-4 py-2 rounded-lg transition flex items-center gap-1.5 shadow-lg shadow-emerald-900/30 disabled:opacity-50"
               >
                 <Sparkles size={14} />
-                <span>{isGenerating ? 'Synthesizing...' : 'Generate Voiceover (10 Cr)'}</span>
+                <span>{isGenerating ? 'Synthesizing...' : `Generate Voiceover (${AI_CREDITS.voice} Cr)`}</span>
               </button>
             </div>
           </div>
