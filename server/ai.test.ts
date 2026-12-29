@@ -84,7 +84,9 @@ test('AI requests are validated, charged, refunded on failure and limited', asyn
   assert.equal((await post('/image', image)).status, 402);
   assert.deepEqual(calls, ['charge image_fast']);
 
-  await post('/image', { ...image, prompt: '' });
+  startGeneration = () => Response.json({ message: 'daily_limit' }, { status: 400 });
+  assert.match(await (await post('/image', image)).text(), /daily AI limit/);
+
   calls = [];
   assert.equal((await post('/image', image)).status, 429);
   assert.deepEqual(calls, []);
