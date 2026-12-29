@@ -10,7 +10,10 @@ import {
   Copy,
   ChevronUp,
   ChevronDown,
-  Plus
+  Plus,
+  Image,
+  Film,
+  Music
 } from 'lucide-react';
 import { ProjectState, EditorState, EditorAction, Layer } from '../types';
 import { generateId } from '../utils/animation';
@@ -160,6 +163,9 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({ project, editor, dispa
                 {layer.type === 'text' && <Type size={14} className="text-blue-400 shrink-0" />}
                 {layer.type === 'rect' && <Square size={14} className="text-indigo-400 shrink-0" />}
                 {layer.type === 'circle' && <Circle size={14} className="text-pink-400 shrink-0" />}
+                {layer.type === 'image' && <Image size={14} className="text-emerald-400 shrink-0" />}
+                {layer.type === 'video' && <Film size={14} className="text-purple-400 shrink-0" />}
+                {layer.type === 'audio' && <Music size={14} className="text-amber-400 shrink-0" />}
                 <span className="font-medium truncate text-neutral-200">{layer.name}</span>
               </div>
 

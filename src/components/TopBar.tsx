@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Sparkles,
   ChevronDown,
@@ -19,10 +19,13 @@ import {
   Palette,
   Volume2,
   Subtitles,
-  Layers
+  Layers,
+  Upload,
+  X
 } from 'lucide-react';
 import { ProjectState, EditorState, EditorAction, Layer, WorkspaceMode } from '../types';
 import { generateId } from '../utils/animation';
+import { createMediaLayer } from '../utils/importMedia';
 
 interface TopBarProps {
   project: ProjectState;
@@ -44,6 +47,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [isEditingName, setIsEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(project.name);
   const [showAddMenu, setShowAddMenu] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const uploadRef = useRef<HTMLInputElement>(null);
 
   const handleNameSubmit = () => {
     if (nameInput.trim()) {
@@ -161,6 +167,23 @@ export const TopBar: React.FC<TopBarProps> = ({
     };
     dispatch({ type: 'ADD_LAYER', payload: newLayer });
     setShowAddMenu(false);
+  };
+  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from<File>(e.target.files ?? []);
+    e.target.value = ''; // lets the same file be picked again
+    setShowAddMenu(false);
+    setUploadError(null);
+    setIsUploading(true);
+    const errors: string[] = [];
+    for (const file of files) {
+      try {
+        dispatch({ type: 'ADD_LAYER', payload: await createMediaLayer(file, project, editor.currentTime) });
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+    }
+    setIsUploading(false);
+    if (errors.length > 0) setUploadError(errors.join(' '));
   };
 
   return (
@@ -282,13 +305,35 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         {/* Add Layer Menu */}
         <div className="relative">
+          <input
+            ref={uploadRef}
+            id="media-upload"
+            type="file"
+            accept="image/*,video/*,audio/*"
+            multiple
+            aria-label="Upload media"
+            onChange={handleUpload}
+            className="hidden"
+          />
+          {uploadError && (
+            <div
+              role="alert"
+              className="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-max max-w-[90vw] whitespace-normal flex items-start gap-2 text-xs text-rose-300 bg-rose-950 border border-rose-900 rounded-lg p-3 shadow-2xl"
+            >
+              <span>{uploadError}</span>
+              <button onClick={() => setUploadError(null)} title="Dismiss" className="shrink-0 hover:text-white">
+                <X size={14} />
+              </button>
+            </div>
+          )}
           <button
             id="btn-add-layer"
             onClick={() => setShowAddMenu(!showAddMenu)}
             className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-neutral-900 hover:bg-neutral-800 text-xs font-medium text-neutral-300 border border-neutral-800 transition hover:text-white"
-            title="Add Layer"
+            title={isUploading ? 'Importing media...' : 'Add Layer'}
+            disabled={isUploading}
           >
-            <Plus size={14} className="text-blue-400" />
+            <Plus size={14} className={`text-blue-400 ${isUploading ? 'animate-spin' : ''}`} />
             <span className="hidden 2xl:inline">Add</span>
           </button>
 
@@ -297,6 +342,12 @@ export const TopBar: React.FC<TopBarProps> = ({
               className="absolute top-full right-0 mt-1.5 w-48 bg-neutral-900 border border-neutral-800 rounded-lg shadow-2xl py-1.5 z-50 flex flex-col"
               onMouseLeave={() => setShowAddMenu(false)}
             >
+              <button
+                onClick={() => uploadRef.current?.click()}
+                className="flex items-center gap-2.5 px-3 py-2 text-xs text-neutral-300 hover:text-white hover:bg-neutral-800 text-left transition"
+              >
+                <Upload size={14} className="text-emerald-400" /> Upload Media
+              </button>
               <button
                 onClick={handleAddText}
                 className="flex items-center gap-2.5 px-3 py-2 text-xs text-neutral-300 hover:text-white hover:bg-neutral-800 text-left transition"

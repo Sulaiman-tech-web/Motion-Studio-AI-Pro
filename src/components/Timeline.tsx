@@ -270,7 +270,18 @@ export const Timeline: React.FC<TimelineProps> = ({
                     }`}
                   >
                     {/* Active Track Duration Bar */}
-                    <div className="absolute top-3.5 bottom-3.5 left-0 right-0 bg-neutral-800/40 rounded mx-1 border border-neutral-700/40" />
+                    <div
+                      className="absolute top-3.5 bottom-3.5 left-0 right-0 bg-neutral-800/40 rounded mx-1 border border-neutral-700/40"
+                      style={
+                        layer.baseProps.mediaDuration !== undefined
+                          ? {
+                              left: `${((layer.baseProps.startTime ?? 0) / project.duration) * 100}%`,
+                              right: `${Math.max(0, 1 - ((layer.baseProps.startTime ?? 0) + layer.baseProps.mediaDuration) / project.duration) * 100}%`,
+                              backgroundColor: layer.type === 'audio' ? 'rgb(245 158 11 / 0.35)' : 'rgb(168 85 247 / 0.35)'
+                            }
+                          : undefined
+                      }
+                    />
 
                     {/* Keyframe Diamonds */}
                     {Object.entries(layer.animations).map(([prop, keyframes]) =>

@@ -1,4 +1,4 @@
-import { EasingType, Keyframe } from '../types';
+import { EasingType, Keyframe, Layer } from '../types';
 
 export const generateId = (): string => Math.random().toString(36).substring(2, 9);
 
@@ -8,6 +8,12 @@ export const formatTime = (seconds: number): string => {
   const s = Math.floor(safeSec % 60);
   const ms = Math.floor((safeSec % 1) * 100);
   return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}:${ms.toString().padStart(2, '0')}`;
+};
+
+// Position inside a video or audio layer's own media, or null while it is not playing
+export const getMediaTime = (layer: Layer, time: number): number | null => {
+  const local = time - (layer.baseProps.startTime ?? 0);
+  return local >= 0 && local < (layer.baseProps.mediaDuration ?? Infinity) ? local : null;
 };
 
 // --- INTERPOLATION & EASING ENGINE ---

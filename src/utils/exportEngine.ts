@@ -5,7 +5,8 @@ import {
   ExportHistoryItem,
   RenderWorkerProgress
 } from '../types';
-import { getInterpolatedValue, generateId } from './animation';
+import { getInterpolatedValue, getMediaTime, generateId } from './animation';
+import { loadMediaBlob, resolveMediaUrl } from './mediaStore';
 import { calculateRenderEstimate } from './presets';
 
 type LayerImages = Map<string, HTMLCanvasElement>;
@@ -22,23 +23,32 @@ const roundedBoxPath = (ctx: CanvasRenderingContext2D, layer: Layer, x: number, 
   }
 };
 
-// Decode every media layer once, cropped ("cover") and rounded at output size.
-// Pre-clipping lets the frame renderer still apply shadow and glow around the image.
-const loadLayerImages = async (project: ProjectState, scaleRatio: number): Promise<LayerImages> => {
+interface LayerMedia {
+  images: LayerImages;
+  // Moves video layers to the next of the times given at load
+  advance: () => Promise<void>;
+  dispose: () => Promise<void>;
+}
+
+const openMedia = async (layer: Layer) => {
+  const { ALL_FORMATS, BlobSource, Input } = await import('mediabunny');
+  return new Input({ source: new BlobSource(await loadMediaBlob(layer.mediaUrl!)), formats: ALL_FORMATS });
+};
+
+const mediaError = (layer: Layer, cause: unknown) =>
+  new Error(`Media for layer "${layer.name}" could not be loaded.`, { cause });
+
+// Media is drawn cropped ("cover") and rounded into one canvas per layer, at output size.
+// Pre-clipping lets the frame renderer still apply shadow and glow around it.
+// `times` must be ascending: video is decoded once, in order.
+const loadLayerMedia = async (project: ProjectState, scaleRatio: number, times: number[]): Promise<LayerMedia> => {
   const images: LayerImages = new Map();
+  const videos: { layer: Layer; frames: AsyncGenerator<{ canvas: CanvasImageSource } | null>; draw: () => Promise<void> }[] = [];
+
   await Promise.all(
     project.layers
-      .filter((layer) => layer.mediaUrl && layer.visible !== false)
+      .filter((layer) => layer.mediaUrl && layer.visible !== false && layer.type !== 'audio')
       .map(async (layer) => {
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.src = layer.mediaUrl!;
-        try {
-          await img.decode();
-        } catch {
-          throw new Error(`Media for layer "${layer.name}" could not be loaded.`);
-        }
-
         const canvas = document.createElement('canvas');
         const w = (canvas.width = Math.max(1, Math.round((layer.baseProps.width || 400) * scaleRatio)));
         const h = (canvas.height = Math.max(1, Math.round((layer.baseProps.height || 400) * scaleRatio)));
@@ -46,14 +56,103 @@ const loadLayerImages = async (project: ProjectState, scaleRatio: number): Promi
         if (!ctx) throw new Error('Canvas 2D rendering context creation failed');
         roundedBoxPath(ctx, layer, 0, 0, w, h, scaleRatio);
         ctx.clip();
-        const cover = Math.max(w / img.naturalWidth, h / img.naturalHeight);
-        const dw = img.naturalWidth * cover;
-        const dh = img.naturalHeight * cover;
-        ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+        const drawCover = (source: CanvasImageSource, sourceW: number, sourceH: number) => {
+          const cover = Math.max(w / sourceW, h / sourceH);
+          ctx.clearRect(0, 0, w, h);
+          ctx.drawImage(source, (w - sourceW * cover) / 2, (h - sourceH * cover) / 2, sourceW * cover, sourceH * cover);
+        };
+
+        try {
+          if (layer.type === 'video') {
+            const { CanvasSink } = await import('mediabunny');
+            const track = await (await openMedia(layer)).getPrimaryVideoTrack();
+            if (!track) throw new Error('no video track');
+            const first = await track.getFirstTimestamp();
+            const mediaTimes = times
+              .map((t) => getMediaTime(layer, t))
+              .filter((t) => t !== null)
+              .map((t) => Math.max(t, first));
+            const frames = new CanvasSink(track, { poolSize: 2 }).canvasesAtTimestamps(mediaTimes);
+            const draw = async () => {
+              const frame = (await frames.next()).value;
+              if (frame) drawCover(frame.canvas, track.displayWidth, track.displayHeight);
+            };
+            videos.push({ layer, frames, draw });
+          } else {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.src = await resolveMediaUrl(layer.mediaUrl!);
+            await img.decode();
+            drawCover(img, img.naturalWidth, img.naturalHeight);
+          }
+        } catch (err) {
+          throw mediaError(layer, err);
+        }
         images.set(layer.id, canvas);
       })
   );
-  return images;
+
+  let index = 0;
+  return {
+    images,
+    advance: async () => {
+      const time = times[index++];
+      await Promise.all(
+        videos.map(({ layer, draw }) =>
+          getMediaTime(layer, time) === null
+            ? undefined
+            : draw().catch((err) => {
+                throw mediaError(layer, err);
+              })
+        )
+      );
+    },
+    dispose: async () => {
+      await Promise.all(videos.map(({ frames }) => frames.return(undefined)));
+    }
+  };
+};
+
+// Mix all audible layers into one stereo track, or null when the project is silent
+const mixProjectAudio = async (project: ProjectState): Promise<AudioBuffer | null> => {
+  const { AudioBufferSink } = await import('mediabunny');
+  const ctx = new OfflineAudioContext(2, Math.ceil(project.duration * 48000), 48000);
+  let hasAudio = false;
+
+  for (const layer of project.layers) {
+    const { startTime = 0, volume = 1 } = layer.baseProps;
+    const isTimed = layer.type === 'audio' || layer.type === 'video';
+    if (!isTimed || !layer.mediaUrl || layer.visible === false || volume <= 0 || startTime >= project.duration) continue;
+
+    try {
+      const track = await (await openMedia(layer)).getPrimaryAudioTrack();
+      if (!track) continue;
+
+      // One buffer per layer: scheduling decoded chunks separately would click at resampled edges
+      const { sampleRate, numberOfChannels } = track;
+      const end = Math.min(project.duration - startTime, layer.baseProps.mediaDuration ?? Infinity);
+      const buffer = ctx.createBuffer(numberOfChannels, Math.ceil(end * sampleRate), sampleRate);
+      for await (const chunk of new AudioBufferSink(track).buffers(0, end)) {
+        // Encoder priming can start slightly before 0
+        const offset = Math.round(chunk.timestamp * sampleRate);
+        for (let c = 0; c < numberOfChannels; c++) {
+          const samples = chunk.buffer.getChannelData(c).subarray(Math.max(0, -offset));
+          if (offset < buffer.length) buffer.copyToChannel(samples, c, Math.max(0, offset));
+        }
+      }
+
+      const source = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      source.buffer = buffer;
+      gain.gain.value = volume;
+      source.connect(gain).connect(ctx.destination);
+      source.start(startTime);
+      hasAudio = true;
+    } catch (err) {
+      throw mediaError(layer, err);
+    }
+  }
+  return hasAudio ? ctx.startRendering() : null;
 };
 
 // --- SHARED SCENE RENDERER & ANIMATION EVALUATION ---
@@ -79,7 +178,8 @@ export const renderProjectFrameToCanvas = (
   }
 
   project.layers.forEach((layer: Layer) => {
-    if (layer.visible === false) return;
+    if (layer.visible === false || layer.type === 'audio') return;
+    if (layer.type === 'video' && getMediaTime(layer, time) === null) return;
 
     const x = getInterpolatedValue(layer.animations.x, time, layer.baseProps.x) * scaleRatio;
     const y = getInterpolatedValue(layer.animations.y, time, layer.baseProps.y) * scaleRatio;
@@ -247,24 +347,21 @@ export const exportProjectWithEngineV4 = async ({
     // Build immutable snapshot of project
     const snapshot: ProjectState = JSON.parse(JSON.stringify(project));
 
-    const images = await loadLayerImages(snapshot, width / snapshot.resolution.w);
-
-    // Quality Control: Generate verification frames at 0%, 25%, 50%, 75%, 100%
-    const previewThumbnails: string[] = [
-      generateSnapshotDataUrl(snapshot, 0, images),
-      generateSnapshotDataUrl(snapshot, duration * 0.25, images),
-      generateSnapshotDataUrl(snapshot, duration * 0.5, images),
-      generateSnapshotDataUrl(snapshot, duration * 0.75, images),
-      generateSnapshotDataUrl(snapshot, duration, images)
-    ];
-
     // Handle PNG Sequence export
     if (config.format === 'png_sequence') {
       onProgress(50, 'Extracting PNG Sequence Frames...');
-      // Download key snapshots across duration
-      for (let i = 0; i <= 5; i++) {
-        const t = (i / 5) * duration;
-        exportProjectAsPNG(snapshot, t, config, images);
+      // Download key snapshots across duration, the last one on the final frame
+      const times = Array.from({ length: 6 }, (_, i) => (i / 5) * (duration - 1 / exportFps));
+      const media = await loadLayerMedia(snapshot, width / snapshot.resolution.w, times);
+      const previewThumbnails: string[] = [];
+      try {
+        for (const t of times) {
+          await media.advance();
+          exportProjectAsPNG(snapshot, t, config, media.images);
+          previewThumbnails.push(generateSnapshotDataUrl(snapshot, t, media.images));
+        }
+      } finally {
+        await media.dispose();
       }
       onProgress(100, 'Sequence Snapshot Export Complete');
 
@@ -341,6 +438,7 @@ export const exportProjectWithEngineV4 = async ({
 
     // Loaded on demand: only exports need the muxer
     const {
+      AudioBufferSource,
       BlobSource,
       BufferTarget,
       CanvasSource,
@@ -350,6 +448,7 @@ export const exportProjectWithEngineV4 = async ({
       Output,
       WEBM,
       WebMOutputFormat,
+      getFirstEncodableAudioCodec,
       getFirstEncodableVideoCodec
     } = await import('mediabunny');
 
@@ -370,13 +469,42 @@ export const exportProjectWithEngineV4 = async ({
     const source = new CanvasSource(offscreenCanvas, { codec, bitrate, alpha: isAlpha ? 'keep' : 'discard' });
     output.addVideoTrack(source, { frameRate: exportFps });
 
+    const audioMix = await mixProjectAudio(snapshot);
+    let audioSource: InstanceType<typeof AudioBufferSource> | null = null;
+    if (audioMix) {
+      const audioBitrate = config.audioBitrateKbps * 1000;
+      const audioCodec = await getFirstEncodableAudioCodec(isMp4 ? ['aac', 'opus', 'mp3'] : ['opus', 'vorbis'], {
+        numberOfChannels: audioMix.numberOfChannels,
+        sampleRate: audioMix.sampleRate,
+        bitrate: audioBitrate
+      });
+      if (!audioCodec) throw new Error(`This browser cannot encode audio for ${config.format.toUpperCase()}.`);
+      audioSource = new AudioBufferSource({ codec: audioCodec, bitrate: audioBitrate });
+      output.addAudioTrack(audioSource);
+    }
+
+    const frameTimes = Array.from({ length: totalFrames }, (_, frame) => frame / exportFps);
+    const media = await loadLayerMedia(snapshot, width / snapshot.resolution.w, frameTimes);
+
+    // Quality Control: verification frames at 0%, 25%, 50%, 75%, 100%
+    const qcFrames = [0, 0.25, 0.5, 0.75, 1].map((p) => Math.round(p * (totalFrames - 1)));
+    const previewThumbnails: string[] = [];
+
     try {
       await output.start();
+      if (audioMix && audioSource) {
+        await audioSource.add(audioMix);
+        audioSource.close();
+      }
 
       // Each frame carries its own timestamp, so duration never depends on render speed
       for (let frame = 0; frame < totalFrames; frame++) {
-        const currentTime = frame / exportFps;
-        renderProjectFrameToCanvas(ctx, snapshot, currentTime, width, height, isAlpha, images);
+        const currentTime = frameTimes[frame];
+        await media.advance();
+        renderProjectFrameToCanvas(ctx, snapshot, currentTime, width, height, isAlpha, media.images);
+        if (qcFrames.includes(frame)) {
+          previewThumbnails.push(generateSnapshotDataUrl(snapshot, currentTime, media.images));
+        }
         await source.add(currentTime, 1 / exportFps);
 
         if (frame % 10 === 0) {
@@ -394,6 +522,8 @@ export const exportProjectWithEngineV4 = async ({
     } catch (err) {
       await output.cancel().catch(() => {});
       throw err;
+    } finally {
+      await media.dispose();
     }
 
     const blob = new Blob([target.buffer!], { type: isMp4 ? 'video/mp4' : 'video/webm' });
@@ -402,7 +532,7 @@ export const exportProjectWithEngineV4 = async ({
     const input = new Input({ source: new BlobSource(blob), formats: [MP4, WEBM] });
     const track = await input.getPrimaryVideoTrack();
     const frameCount = (await track?.computePacketStats())?.packetCount;
-    const actualDuration = await input.computeDuration();
+    const actualDuration = (await track?.computeDuration()) ?? 0;
     const validation = {
       durationOk: Math.abs(actualDuration - duration) <= 1.5 / exportFps,
       frameCountOk: frameCount === totalFrames,

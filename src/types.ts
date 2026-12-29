@@ -34,6 +34,10 @@ export interface BaseProps {
   fontWeight?: string;
   letterSpacing?: string;
   src?: string;
+  // Uploaded video and audio: timeline position (s), source length (s), gain 0-1
+  startTime?: number;
+  mediaDuration?: number;
+  volume?: number;
   [key: string]: any;
 }
 

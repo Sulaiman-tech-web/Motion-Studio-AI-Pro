@@ -100,6 +100,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, editor, dispa
   if (!editor.showExportDialog) return null;
 
   const estimate = calculateRenderEstimate(project, config);
+  const qcPercent = (idx: number) =>
+    Math.round((idx / ((lastExportItem?.validation?.previewThumbnails.length ?? 2) - 1)) * 100);
   const preflight = runPreflightCheck(project, config, editor.renderCredits);
 
   const handleApplyQuickPreset = (presetConfig: Partial<ExportConfig>) => {
@@ -716,9 +718,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, editor, dispa
               <div className="grid grid-cols-5 gap-1.5">
                 {lastExportItem.validation.previewThumbnails.map((thumb, idx) => (
                   <div key={idx} className="relative rounded overflow-hidden border border-neutral-800">
-                    <img src={thumb} alt={`QC ${idx * 25}%`} className="w-full h-12 object-cover" />
+                    <img src={thumb} alt={`QC ${qcPercent(idx)}%`} className="w-full h-12 object-cover" />
                     <span className="absolute bottom-0.5 right-1 text-[9px] font-mono bg-black/80 px-1 rounded text-white">
-                      {idx * 25}%
+                      {qcPercent(idx)}%
                     </span>
                   </div>
                 ))}

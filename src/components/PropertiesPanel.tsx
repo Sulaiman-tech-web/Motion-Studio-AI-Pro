@@ -68,6 +68,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
     });
   };
 
+  // Timing and volume are not animatable, so they never create keyframes
+  const handleTimingChange = (prop: 'startTime' | 'volume', value: number) => {
+    dispatch({ type: 'COMMIT_PROPERTY', payload: { id: selectedLayer.id, prop, value, time: editor.currentTime } });
+  };
+
+  const mediaEnd =
+    Math.ceil(((selectedLayer.baseProps.startTime ?? 0) + (selectedLayer.baseProps.mediaDuration ?? 0)) * 10) / 10;
+
   const activeAnimationProps = Object.keys(selectedLayer.animations || {});
 
   return (
@@ -161,6 +169,45 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           </div>
         )}
 
+        {/* Video & audio timing */}
+        {selectedLayer.baseProps.mediaDuration !== undefined && (
+          <div className="flex flex-col gap-2.5 bg-neutral-900/50 border border-neutral-800 p-3 rounded-lg text-xs text-neutral-400">
+            <label className="flex items-center justify-between">
+              <span>Start time (s)</span>
+              <input
+                type="number"
+                min="0"
+                step="0.1"
+                value={selectedLayer.baseProps.startTime ?? 0}
+                onChange={(e) => handleTimingChange('startTime', Math.max(0, Number(e.target.value)))}
+                className="bg-neutral-950 border border-neutral-800 rounded px-2 py-1 text-white focus:border-blue-500 outline-none font-mono w-20"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span>Volume {Math.round((selectedLayer.baseProps.volume ?? 1) * 100)}%</span>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                value={selectedLayer.baseProps.volume ?? 1}
+                onChange={(e) => handleTimingChange('volume', Number(e.target.value))}
+                className="accent-blue-500 cursor-pointer"
+              />
+            </label>
+            {mediaEnd > project.duration + 0.05 && (
+              <button
+                onClick={() => dispatch({ type: 'UPDATE_PROJECT_SETTINGS', payload: { duration: mediaEnd } })}
+                className="py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white font-bold transition"
+              >
+                Extend project to {mediaEnd}s (now {project.duration}s)
+              </button>
+            )}
+          </div>
+        )}
+
+        {selectedLayer.type !== 'audio' && (
+          <>
         {/* Transform Group */}
         <div>
           <h4 className="text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-2.5 flex items-center justify-between">
@@ -350,6 +397,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             </div>
           </div>
         </div>
+
+          </>
+        )}
 
         {/* Active Keyframe Tracks */}
         {activeAnimationProps.length > 0 && (

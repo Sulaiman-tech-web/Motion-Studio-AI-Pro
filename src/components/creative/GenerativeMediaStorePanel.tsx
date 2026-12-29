@@ -19,6 +19,7 @@ import {
 import { ProjectState, EditorState, EditorAction, GeneratedAsset, Layer } from '../../types';
 import { GenerativeMediaProvider } from '../../services/generativeMediaProvider';
 import { generateId } from '../../utils/animation';
+import { fitMediaSize } from '../../utils/importMedia';
 
 interface GenerativeMediaStorePanelProps {
   project: ProjectState;
@@ -126,9 +127,6 @@ export const GenerativeMediaStorePanel: React.FC<GenerativeMediaStorePanelProps>
 
   const handleAddAsLayer = (asset: GeneratedAsset) => {
     const isVid = asset.generationType === 'video';
-    const assetW = asset.width || 1;
-    const assetH = asset.height || 1;
-    const fit = Math.min((project.resolution.w * 0.45) / assetW, (project.resolution.h * 0.8) / assetH);
     const newLayer: Layer = {
       id: `${isVid ? 'vid' : 'img'}_${generateId()}`,
       name: `AI ${asset.generationType.toUpperCase()} • ${asset.prompt.slice(0, 18)}...`,
@@ -137,8 +135,7 @@ export const GenerativeMediaStorePanel: React.FC<GenerativeMediaStorePanelProps>
       baseProps: {
         x: project.resolution.w / 2,
         y: project.resolution.h / 2,
-        width: Math.round(assetW * fit),
-        height: Math.round(assetH * fit),
+        ...fitMediaSize(project.resolution, asset.width || 1, asset.height || 1, 0.45, 0.8),
         fill: '#ffffff',
         opacity: 1,
         rotation: 0,
